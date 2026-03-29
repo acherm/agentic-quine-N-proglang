@@ -1,0 +1,10 @@
+# Input: n
+# Output: 2 * n
+
+read_int
+istore 0
+iload 0
+iload 0
+iadd
+print
+halt

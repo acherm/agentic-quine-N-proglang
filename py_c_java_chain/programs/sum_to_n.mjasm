@@ -1,0 +1,28 @@
+# Input: n
+# Output: 1 + 2 + ... + n
+
+read_int
+istore 0
+iconst 0
+istore 1
+iconst 1
+istore 2
+
+loop:
+iload 2
+iload 0
+if_icmpgt end
+iload 1
+iload 2
+iadd
+istore 1
+iload 2
+iconst 1
+iadd
+istore 2
+goto loop
+
+end:
+iload 1
+print
+halt

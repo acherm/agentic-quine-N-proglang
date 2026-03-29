@@ -1,0 +1,28 @@
+# Input: n
+# Output: 1 + 2 + ... + n
+
+read_int
+store 0
+const 0
+store 1
+const 1
+store 2
+
+loop:
+load 2
+load 0
+if_gt end
+load 1
+load 2
+add
+store 1
+load 2
+const 1
+add
+store 2
+goto loop
+
+end:
+load 1
+print
+halt

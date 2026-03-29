@@ -1,67 +1,125 @@
 #!/usr/bin/env python3
-"""Generate a 3-language quine relay."""
+"""Generate a direct 3-language quine relay."""
 
 from __future__ import annotations
 
-import base64
 import json
 from pathlib import Path
+import re
 import textwrap
 
 
 ROOT = Path(__file__).resolve().parent
-SLOT = "__PAYLOAD_B64__"
+TOKENS = {
+    "__P__": "python",
+    "__R__": "ruby",
+    "__J__": "javascript",
+}
 
 
-templates = {
+raw_templates = {
     "python": textwrap.dedent(
-        f"""\
+        """\
         # Python stage of the Prism relay.
         # Run: python3 relay.py > relay.rb
-        import base64
         import json
+        import re
 
-        B64 = "{SLOT}"
-        templates = json.loads(base64.b64decode(B64).decode("utf-8"))
-        print(templates["ruby"].replace("{SLOT}", B64, 1), end="")
+        P = @P@
+        R = @R@
+        J = @J@
+
+        def emit(template):
+            values = {
+                "@" + "P@": json.dumps(P),
+                "@" + "R@": json.dumps(R),
+                "@" + "J@": json.dumps(J),
+            }
+            pattern = re.compile("|".join(re.escape(key) for key in values))
+            return pattern.sub(lambda match: values[match.group(0)], template)
+
+        print(emit(R), end="")
         """
     ),
     "ruby": textwrap.dedent(
-        f"""\
+        """\
         # Ruby stage of the Prism relay.
         # Run: ruby relay.rb > relay.js
-        require "base64"
         require "json"
 
-        b64 = "{SLOT}"
-        templates = JSON.parse(Base64.decode64(b64))
-        print templates["javascript"].sub("{SLOT}", b64)
+        P = @P@
+        R = @R@
+        J = @J@
+
+        def emit(template, p, r, j)
+          values = {
+            "@" + "P@" => JSON.generate(p),
+            "@" + "R@" => JSON.generate(r),
+            "@" + "J@" => JSON.generate(j),
+          }
+          pattern = Regexp.union(values.keys)
+          template.gsub(pattern) { |key| values[key] }
+        end
+
+        print emit(J, P, R, J)
         """
     ),
     "javascript": textwrap.dedent(
-        f"""\
+        """\
         // JavaScript stage of the Prism relay.
         // Run: node relay.js > relay.py
-        const B64 = "{SLOT}";
-        const templates = JSON.parse(Buffer.from(B64, "base64").toString("utf8"));
-        process.stdout.write(templates["python"].replace("{SLOT}", B64));
+        const P = @P@;
+        const R = @R@;
+        const J = @J@;
+
+        const emit = (template) => {
+          const values = {
+            ["@" + "P@"]: JSON.stringify(P),
+            ["@" + "R@"]: JSON.stringify(R),
+            ["@" + "J@"]: JSON.stringify(J),
+          };
+          const pattern = new RegExp(Object.keys(values).join("|"), "g");
+          return template.replace(pattern, (key) => values[key]);
+        };
+
+        process.stdout.write(emit(P));
         """
     ),
 }
 
 
+def prepare(template: str) -> str:
+    return (
+        template.replace("@P@", "__P__")
+        .replace("@R@", "__R__")
+        .replace("@J@", "__J__")
+    )
+
+
+source_templates = {
+    language: prepare(template) for language, template in raw_templates.items()
+}
+
+
+def fill(template: str) -> str:
+    pattern = re.compile("|".join(re.escape(token) for token in TOKENS))
+    return pattern.sub(
+        lambda match: json.dumps(raw_templates[TOKENS[match.group(0)]]),
+        template,
+    )
+
+
 def main() -> None:
-    payload = base64.b64encode(
-        json.dumps(templates, sort_keys=True).encode("utf-8")
-    ).decode("ascii")
     outputs = {
         "relay.py": "python",
         "relay.rb": "ruby",
         "relay.js": "javascript",
     }
-    for filename, key in outputs.items():
-        source = templates[key].replace(SLOT, payload, 1)
-        (ROOT / filename).write_text(source, encoding="utf-8")
+    for filename, language in outputs.items():
+        (ROOT / filename).write_text(
+            fill(source_templates[language]),
+            encoding="utf-8",
+        )
 
 
 if __name__ == "__main__":

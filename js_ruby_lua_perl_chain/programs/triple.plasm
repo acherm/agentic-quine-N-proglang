@@ -1,0 +1,12 @@
+# Input: n
+# Output: 3 * n
+
+read_int
+store 0
+load 0
+load 0
+add
+load 0
+add
+print
+halt

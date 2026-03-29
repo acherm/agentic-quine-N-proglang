@@ -1,0 +1,128 @@
+# Fixed MiniLua program: interprets MiniPerl bytecode.
+# Arrays:
+#   0 = perl_ops
+#   1 = perl_args
+#   2 = locals
+#   3 = stack
+#
+# Registers:
+#   r0  = ip
+#   r1  = op
+#   r2  = arg
+#   r3  = const1
+#   r4  = const0
+#   r5  = a
+#   r6  = b
+#   r7  = cond
+#   r8  = const opcode CONST
+#   r9  = const opcode LOAD
+#   r10 = const opcode STORE
+#   r11 = const opcode ADD
+#   r12 = const opcode MUL
+#   r13 = const opcode PRINT
+#   r14 = const opcode GOTO
+#   r15 = const opcode IF_GT
+#   r16 = const opcode READ_INT
+
+loadk 0 0
+loadk 3 1
+loadk 4 0
+loadk 8 1
+loadk 9 2
+loadk 10 3
+loadk 11 4
+loadk 12 5
+loadk 13 6
+loadk 14 7
+loadk 15 8
+loadk 16 9
+
+loop:
+getarr 1 0 0
+getarr 2 1 0
+
+eq 7 1 4
+jz 7 check_const
+halt
+
+check_const:
+eq 7 1 8
+jz 7 check_load
+arrpush 3 2
+add 0 0 3
+jmp loop
+
+check_load:
+eq 7 1 9
+jz 7 check_store
+getarr 5 2 2
+arrpush 3 5
+add 0 0 3
+jmp loop
+
+check_store:
+eq 7 1 10
+jz 7 check_add
+arrpop 5 3
+setarr 2 2 5
+add 0 0 3
+jmp loop
+
+check_add:
+eq 7 1 11
+jz 7 check_mul
+arrpop 6 3
+arrpop 5 3
+add 5 5 6
+arrpush 3 5
+add 0 0 3
+jmp loop
+
+check_mul:
+eq 7 1 12
+jz 7 check_print
+arrpop 6 3
+arrpop 5 3
+mul 5 5 6
+arrpush 3 5
+add 0 0 3
+jmp loop
+
+check_print:
+eq 7 1 13
+jz 7 check_goto
+arrpop 5 3
+print 5
+add 0 0 3
+jmp loop
+
+check_goto:
+eq 7 1 14
+jz 7 check_if_gt
+move 0 2
+jmp loop
+
+check_if_gt:
+eq 7 1 15
+jz 7 check_read_int
+arrpop 6 3
+arrpop 5 3
+gt 7 5 6
+jz 7 no_jump
+move 0 2
+jmp loop
+
+no_jump:
+add 0 0 3
+jmp loop
+
+check_read_int:
+eq 7 1 16
+jz 7 bad_opcode
+readint 5
+arrpush 3 5
+add 0 0 3
+jmp loop
+
+bad_opcode:
+halt

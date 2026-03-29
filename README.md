@@ -1,16 +1,30 @@
 # Prism Relay
 
-`Prism Relay` is a new 3-language quine relay:
+`Prism Relay` is a direct 3-language quine relay:
 
 ```text
 Python -> Ruby -> JavaScript -> Python
 ```
 
-Each stage carries the same base64-encoded JSON payload of language templates. Running a stage decodes the payload, picks the next template, and replaces only the first `__PAYLOAD_B64__` slot so the emitted source gets the concrete payload without destroying the marker needed for the following hop.
+## Construction
+
+Each stage stores the three raw relay templates directly as string literals. Those raw templates contain live relay markers:
+
+```text
+@P@  @R@  @J@
+```
+
+At runtime, a stage emits the next one by replacing those markers in a single pass with quoted copies of the raw Python, Ruby, and JavaScript templates. The quoting is done with native JSON-string emitters:
+
+- Python: `json.dumps`
+- Ruby: `JSON.generate`
+- JavaScript: `JSON.stringify`
+
+There is no shared archive, no base64 payload, and no decode step in the relay itself.
 
 ## Files
 
-- `generate_chain.py`: regenerates the three relay stages from the shared templates.
+- `generate_chain.py`: materializes the concrete relay files from the raw templates.
 - `relay.py`: Python stage, emits `relay.rb`.
 - `relay.rb`: Ruby stage, emits `relay.js`.
 - `relay.js`: Node.js stage, emits `relay.py`.

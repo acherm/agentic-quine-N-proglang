@@ -1,8 +1,19 @@
 # Python stage of the Prism relay.
 # Run: python3 relay.py > relay.rb
-import base64
 import json
+import re
 
-B64 = "eyJqYXZhc2NyaXB0IjogIi8vIEphdmFTY3JpcHQgc3RhZ2Ugb2YgdGhlIFByaXNtIHJlbGF5LlxuLy8gUnVuOiBub2RlIHJlbGF5LmpzID4gcmVsYXkucHlcbmNvbnN0IEI2NCA9IFwiX19QQVlMT0FEX0I2NF9fXCI7XG5jb25zdCB0ZW1wbGF0ZXMgPSBKU09OLnBhcnNlKEJ1ZmZlci5mcm9tKEI2NCwgXCJiYXNlNjRcIikudG9TdHJpbmcoXCJ1dGY4XCIpKTtcbnByb2Nlc3Muc3Rkb3V0LndyaXRlKHRlbXBsYXRlc1tcInB5dGhvblwiXS5yZXBsYWNlKFwiX19QQVlMT0FEX0I2NF9fXCIsIEI2NCkpO1xuIiwgInB5dGhvbiI6ICIjIFB5dGhvbiBzdGFnZSBvZiB0aGUgUHJpc20gcmVsYXkuXG4jIFJ1bjogcHl0aG9uMyByZWxheS5weSA+IHJlbGF5LnJiXG5pbXBvcnQgYmFzZTY0XG5pbXBvcnQganNvblxuXG5CNjQgPSBcIl9fUEFZTE9BRF9CNjRfX1wiXG50ZW1wbGF0ZXMgPSBqc29uLmxvYWRzKGJhc2U2NC5iNjRkZWNvZGUoQjY0KS5kZWNvZGUoXCJ1dGYtOFwiKSlcbnByaW50KHRlbXBsYXRlc1tcInJ1YnlcIl0ucmVwbGFjZShcIl9fUEFZTE9BRF9CNjRfX1wiLCBCNjQsIDEpLCBlbmQ9XCJcIilcbiIsICJydWJ5IjogIiMgUnVieSBzdGFnZSBvZiB0aGUgUHJpc20gcmVsYXkuXG4jIFJ1bjogcnVieSByZWxheS5yYiA+IHJlbGF5LmpzXG5yZXF1aXJlIFwiYmFzZTY0XCJcbnJlcXVpcmUgXCJqc29uXCJcblxuYjY0ID0gXCJfX1BBWUxPQURfQjY0X19cIlxudGVtcGxhdGVzID0gSlNPTi5wYXJzZShCYXNlNjQuZGVjb2RlNjQoYjY0KSlcbnByaW50IHRlbXBsYXRlc1tcImphdmFzY3JpcHRcIl0uc3ViKFwiX19QQVlMT0FEX0I2NF9fXCIsIGI2NClcbiJ9"
-templates = json.loads(base64.b64decode(B64).decode("utf-8"))
-print(templates["ruby"].replace("__PAYLOAD_B64__", B64, 1), end="")
+P = "# Python stage of the Prism relay.\n# Run: python3 relay.py > relay.rb\nimport json\nimport re\n\nP = @P@\nR = @R@\nJ = @J@\n\ndef emit(template):\n    values = {\n        \"@\" + \"P@\": json.dumps(P),\n        \"@\" + \"R@\": json.dumps(R),\n        \"@\" + \"J@\": json.dumps(J),\n    }\n    pattern = re.compile(\"|\".join(re.escape(key) for key in values))\n    return pattern.sub(lambda match: values[match.group(0)], template)\n\nprint(emit(R), end=\"\")\n"
+R = "# Ruby stage of the Prism relay.\n# Run: ruby relay.rb > relay.js\nrequire \"json\"\n\nP = @P@\nR = @R@\nJ = @J@\n\ndef emit(template, p, r, j)\n  values = {\n    \"@\" + \"P@\" => JSON.generate(p),\n    \"@\" + \"R@\" => JSON.generate(r),\n    \"@\" + \"J@\" => JSON.generate(j),\n  }\n  pattern = Regexp.union(values.keys)\n  template.gsub(pattern) { |key| values[key] }\nend\n\nprint emit(J, P, R, J)\n"
+J = "// JavaScript stage of the Prism relay.\n// Run: node relay.js > relay.py\nconst P = @P@;\nconst R = @R@;\nconst J = @J@;\n\nconst emit = (template) => {\n  const values = {\n    [\"@\" + \"P@\"]: JSON.stringify(P),\n    [\"@\" + \"R@\"]: JSON.stringify(R),\n    [\"@\" + \"J@\"]: JSON.stringify(J),\n  };\n  const pattern = new RegExp(Object.keys(values).join(\"|\"), \"g\");\n  return template.replace(pattern, (key) => values[key]);\n};\n\nprocess.stdout.write(emit(P));\n"
+
+def emit(template):
+    values = {
+        "@" + "P@": json.dumps(P),
+        "@" + "R@": json.dumps(R),
+        "@" + "J@": json.dumps(J),
+    }
+    pattern = re.compile("|".join(re.escape(key) for key in values))
+    return pattern.sub(lambda match: values[match.group(0)], template)
+
+print(emit(R), end="")
