@@ -14,6 +14,8 @@ These three are a good trio because they are all canonical esolangs, but they re
 
 So this is not just a cosmetic replacement of one stack machine by another. It is a small tower across three distinct semantic idioms.
 
+For the exact implementation status and the qualified meaning of "pure" in this prototype, see [WHITESPACE_FALSE_FRACTRAN_STATUS.md](/Users/mathieuacher/SANDBOX/quine-N-proglang/WHITESPACE_FALSE_FRACTRAN_STATUS.md).
+
 ## 1. Instantiation
 
 We instantiate the chain as:
@@ -175,7 +177,7 @@ and the full chain preserves that result.
 
 ## 5. Relation to the Formal Framework
 
-This prototype is again a **strongly pure interpreter chain**:
+This prototype is again a **strongly pure interpreter chain** within the normalized `MiniWhitespace -> MiniFALSE -> MiniFRACTRAN` model:
 
 - the MiniWhitespace interpreter artifact is fixed,
 - the MiniFALSE interpreter artifact is fixed,
@@ -265,8 +267,14 @@ On top of the handwritten FRACTRAN programs, the repository now also includes a 
 - [FRACTRAN_REGISTER_MACHINE_COMPILER.md](/Users/mathieuacher/SANDBOX/quine-N-proglang/FRACTRAN_REGISTER_MACHINE_COMPILER.md)
 - [register_machine.py](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/register_machine.py)
 - [power_of_two.mrm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/machines/power_of_two.mrm)
+- [fibonacci.mrm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/machines/fibonacci.mrm)
 
-The sample machine computes `2^n` using nested loops, then verifies:
+The sample machines now cover two different control-flow patterns:
+
+- `power_of_two`: nested-loop doubling, producing `2^n`
+- `fibonacci`: state rotation and accumulation, producing `(F_n, F_(n+1))`
+
+Each machine is verified across:
 
 1. direct register-machine semantics,
 2. compiled FRACTRAN semantics,
@@ -278,12 +286,16 @@ For example:
 ```sh
 python3 ws_false_fractran_chain/register_machine.py verify power_of_two 5 0 0
 python3 ws_false_fractran_chain/register_machine.py verify power_of_two 6 0 0
+python3 ws_false_fractran_chain/register_machine.py verify fibonacci 7 0 0 0 0 0
+python3 ws_false_fractran_chain/register_machine.py verify fibonacci 8 0 0 0 0 0
 ```
 
 which yields:
 
 - `(5,0,0) -> (0,32,0)`
 - `(6,0,0) -> (0,64,0)`
+- `(7,0,0,0,0,0) -> (0,13,21,0,0,0)`
+- `(8,0,0,0,0,0) -> (0,21,34,0,0,0)`
 
 ## 8. Why This Trio Is Interesting
 

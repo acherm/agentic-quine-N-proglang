@@ -25,6 +25,23 @@ The implementation is in [register_machine.py](/Users/mathieuacher/SANDBOX/quine
 
 It computes `2^n` from input register `0 = n`, using a nested-loop doubling routine.
 
+The second sample machine is:
+
+- [fibonacci.mrm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/machines/fibonacci.mrm)
+
+It computes the Fibonacci recurrence in unary registers. Starting from `(a, b) = (0, 1)`, each loop iteration transforms:
+
+```text
+(a, b) -> (b, a + b)
+```
+
+using explicit copy, restore, clear, and transfer phases. On input register `0 = n`, it halts with:
+
+```text
+register 1 = F_n
+register 2 = F_(n+1)
+```
+
 ## Compilation Scheme
 
 Let:
@@ -98,12 +115,27 @@ For example:
 - input registers `(5, 0, 0)`
 - output registers `(0, 32, 0)`
 
+The recurrence machine [fibonacci.mrm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/machines/fibonacci.mrm) computes:
+
+```text
+n -> (F_n, F_(n+1))
+```
+
+For example:
+
+- input registers `(7, 0, 0, 0, 0, 0)`
+- output registers `(0, 13, 21, 0, 0, 0)`
+
 ## Running It
 
 Verify the compiled machine against all four semantics:
 
 ```sh
 python3 ws_false_fractran_chain/register_machine.py verify power_of_two 5 0 0
+```
+
+```sh
+python3 ws_false_fractran_chain/register_machine.py verify fibonacci 7 0 0 0 0 0
 ```
 
 Emit the compiled FRACTRAN program:
@@ -119,6 +151,7 @@ This moves the FRACTRAN layer from "interesting handwritten programs" to "a targ
 That matters because it shows:
 
 - FRACTRAN can host structured branching and nested loops through compilation,
+- FRACTRAN can host a stateful recurrence whose update requires preserving and rotating multiple values,
 - the Whitespace -> FALSE -> FRACTRAN chain can execute **compiled** lower-level programs,
 - the oracle comparison can still be maintained against `Rfractran`.
 

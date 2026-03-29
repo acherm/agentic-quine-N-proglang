@@ -1,0 +1,58 @@
+# Input register 0 = n
+# Output register 1 = F_n
+# Output register 2 = F_(n+1)
+# Registers 3, 4, 5 are scratch.
+
+start:
+inc 2 loop_check
+
+loop_check:
+decjz 0 loop_body halt
+
+loop_body:
+decjz 1 copy_a_step restore_a_check
+
+copy_a_step:
+inc 3 copy_a_step2
+
+copy_a_step2:
+inc 4 loop_body
+
+restore_a_check:
+decjz 4 restore_a_step copy_b_check
+
+restore_a_step:
+inc 1 restore_a_check
+
+copy_b_check:
+decjz 2 copy_b_step restore_b_check
+
+copy_b_step:
+inc 4 copy_b_step2
+
+copy_b_step2:
+inc 5 copy_b_check
+
+restore_b_check:
+decjz 5 restore_b_step add_a_check
+
+restore_b_step:
+inc 2 restore_b_check
+
+add_a_check:
+decjz 3 add_a_step clear_a
+
+add_a_step:
+inc 2 add_a_check
+
+clear_a:
+decjz 1 clear_a restore_old_b
+
+restore_old_b:
+decjz 4 restore_old_b_step loop_check
+
+restore_old_b_step:
+inc 1 restore_old_b
+
+halt:
+halt

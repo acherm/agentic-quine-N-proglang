@@ -51,6 +51,12 @@ def main() -> int:
             f"[PASS] compiled power_of_two({n}) -> registers {info['direct_regs']}"
         )
 
+    for n in (7, 8):
+        info = verify_machine("fibonacci", [n, 0, 0, 0, 0, 0])
+        print(
+            f"[PASS] compiled fibonacci({n}) -> registers {info['direct_regs']}"
+        )
+
     return 0
 
 
