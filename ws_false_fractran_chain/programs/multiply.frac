@@ -1,0 +1,10 @@
+# Classical terminating FRACTRAN multiplication program.
+# For input 2^a * 3^b, the final output is 5^(a*b).
+# Source: standard FRACTRAN multiplication example.
+
+455/33
+11/13
+1/11
+3/7
+11/2
+1/3

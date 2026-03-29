@@ -1,0 +1,27 @@
+# Input register 0 = n
+# Output register 1 = 2^n
+# Register 2 is scratch.
+
+start:
+inc 1 loop_check
+
+loop_check:
+decjz 0 loop_body halt
+
+loop_body:
+decjz 1 transfer1 restore_check
+
+transfer1:
+inc 2 transfer2
+
+transfer2:
+inc 2 loop_body
+
+restore_check:
+decjz 2 restore_step loop_check
+
+restore_step:
+inc 1 restore_check
+
+halt:
+halt

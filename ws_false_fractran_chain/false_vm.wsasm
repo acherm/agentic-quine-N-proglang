@@ -1,0 +1,309 @@
+# Fixed MiniWhitespace interpreter for MiniFALSE bytecode.
+
+loop:
+gload ip
+readarr f_ops
+gstore op
+
+gload ip
+readarr f_args
+gstore arg
+
+gload op
+push 0
+eq
+jnz halt_vm
+
+gload op
+push 1
+eq
+jnz handle_push
+
+gload op
+push 2
+eq
+jnz handle_load
+
+gload op
+push 3
+eq
+jnz handle_store
+
+gload op
+push 4
+eq
+jnz handle_add
+
+gload op
+push 5
+eq
+jnz handle_sub
+
+gload op
+push 6
+eq
+jnz handle_mul
+
+gload op
+push 7
+eq
+jnz handle_div
+
+gload op
+push 8
+eq
+jnz handle_mod
+
+gload op
+push 9
+eq
+jnz handle_eq
+
+gload op
+push 10
+eq
+jnz handle_lt
+
+gload op
+push 11
+eq
+jnz handle_jump
+
+gload op
+push 12
+eq
+jnz handle_jz
+
+gload op
+push 13
+eq
+jnz handle_lenarr
+
+gload op
+push 14
+eq
+jnz handle_getarr
+
+gload op
+push 15
+eq
+jnz handle_print
+
+jump halt_vm
+
+handle_push:
+gload arg
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_load:
+gload arg
+readarr f_locals
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_store:
+arrpop f_stack
+gstore a
+gload arg
+gload a
+writearr f_locals
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_add:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+gload a
+gload b
+add
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_sub:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+gload a
+gload b
+sub
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_mul:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+gload a
+gload b
+mul
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_div:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+gload a
+gload b
+div
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_mod:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+gload a
+gload b
+mod
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_eq:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+gload a
+gload b
+eq
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_lt:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+gload a
+gload b
+lt
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_jump:
+gload arg
+gstore ip
+jump loop
+
+handle_jz:
+arrpop f_stack
+gstore a
+gload a
+jz do_jump
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+do_jump:
+gload arg
+gstore ip
+jump loop
+
+handle_lenarr:
+gload arg
+push 0
+eq
+jz len_dens
+lenarr frac_nums
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+len_dens:
+lenarr frac_dens
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_getarr:
+arrpop f_stack
+gstore a
+gload arg
+push 0
+eq
+jz get_dens
+gload a
+readarr frac_nums
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+get_dens:
+gload a
+readarr frac_dens
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+handle_print:
+arrpop f_stack
+emit
+gload ip
+push 1
+add
+gstore ip
+jump loop
+
+halt_vm:
+halt
