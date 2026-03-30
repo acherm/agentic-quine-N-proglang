@@ -5,14 +5,15 @@ The executable chain is:
 
   Python host
     interprets
-  a fixed MiniWhitespace program
+  a fixed raw Whitespace program
     that interprets
-  a fixed MiniFALSE bytecode program
+  a fixed raw FALSE program
     that interprets
-  a MiniFRACTRAN program
+  a FRACTRAN program
 
-As in the previous prototypes, these are normalized, runnable subsets rather
-than full parsers for the original surface syntaxes.
+The current implementation still lowers raw FALSE source into an internal
+execution form for the Whitespace-hosted VM, but the fixed artifacts consumed
+at runtime are now concrete Whitespace and FALSE source files.
 """
 
 from __future__ import annotations
@@ -23,12 +24,20 @@ from pathlib import Path
 import subprocess
 from typing import Any
 
+from source_langs import (
+    FALSE_LOCAL_COUNT,
+    FALSE_OPCODES,
+    FALSE_VAR_INDEX,
+    compile_false_file,
+    run_raw_whitespace,
+)
+
 
 ROOT = Path(__file__).resolve().parent
 PROGRAMS = ROOT / "programs"
-WS_VM = ROOT / "false_vm.wsasm"
-FALSE_VM = ROOT / "fractran_vm.fasm"
-FALSE_TRACE_VM = ROOT / "fractran_trace_vm.fasm"
+WS_VM = ROOT / "false_vm.ws"
+FALSE_VM = ROOT / "fractran_vm.false"
+FALSE_TRACE_VM = ROOT / "fractran_trace_vm.false"
 
 
 WS_OPS = {
@@ -57,27 +66,6 @@ WS_OPS = {
     "jnz",
     "halt",
 }
-
-
-FALSE_OPCODES = {
-    "halt": 0,
-    "push": 1,
-    "load": 2,
-    "store": 3,
-    "add": 4,
-    "sub": 5,
-    "mul": 6,
-    "div": 7,
-    "mod": 8,
-    "eq": 9,
-    "lt": 10,
-    "jump": 11,
-    "jz": 12,
-    "lenarr": 13,
-    "getarr": 14,
-    "print": 15,
-}
-
 
 @dataclass
 class FractranProgram:
@@ -303,8 +291,8 @@ def assemble_false(path: Path) -> tuple[list[int], list[int]]:
 def run_false_direct(false_ops: list[int], false_args: list[int], n: int, frac: FractranProgram) -> list[int]:
     ip = 0
     stack: list[int] = []
-    locals_ = [0] * 8
-    locals_[0] = n
+    locals_ = [0] * FALSE_LOCAL_COUNT
+    locals_[FALSE_VAR_INDEX["x"]] = n
     output: list[int] = []
     arrays = {
         0: frac.numerators,
@@ -388,6 +376,33 @@ def run_false_direct(false_ops: list[int], false_args: list[int], n: int, frac: 
             continue
         if op == 15:
             output.append(stack.pop())
+            ip += 1
+            continue
+        if op == 16:
+            stack.append(stack[-1])
+            ip += 1
+            continue
+        if op == 17:
+            stack.pop()
+            ip += 1
+            continue
+        if op == 18:
+            a = stack.pop()
+            b = stack.pop()
+            stack.append(a)
+            stack.append(b)
+            ip += 1
+            continue
+        if op == 19:
+            b = stack.pop()
+            a = stack.pop()
+            stack.append(1 if a > b else 0)
+            ip += 1
+            continue
+        if op == 20:
+            b = stack.pop()
+            a = stack.pop()
+            stack.append(1 if a != 0 and b != 0 else 0)
             ip += 1
             continue
         raise RuntimeError(f"Unknown MiniFALSE opcode {op}")
@@ -396,9 +411,9 @@ def run_false_direct(false_ops: list[int], false_args: list[int], n: int, frac: 
 def run_false_trace_direct(false_ops: list[int], false_args: list[int], n: int, frac: FractranProgram, steps: int) -> list[int]:
     ip = 0
     stack: list[int] = []
-    locals_ = [0] * 8
-    locals_[0] = n
-    locals_[6] = steps
+    locals_ = [0] * FALSE_LOCAL_COUNT
+    locals_[FALSE_VAR_INDEX["x"]] = n
+    locals_[FALSE_VAR_INDEX["s"]] = steps
     output: list[int] = []
     arrays = {
         0: frac.numerators,
@@ -482,6 +497,33 @@ def run_false_trace_direct(false_ops: list[int], false_args: list[int], n: int, 
             continue
         if op == 15:
             output.append(stack.pop())
+            ip += 1
+            continue
+        if op == 16:
+            stack.append(stack[-1])
+            ip += 1
+            continue
+        if op == 17:
+            stack.pop()
+            ip += 1
+            continue
+        if op == 18:
+            a = stack.pop()
+            b = stack.pop()
+            stack.append(a)
+            stack.append(b)
+            ip += 1
+            continue
+        if op == 19:
+            b = stack.pop()
+            a = stack.pop()
+            stack.append(1 if a > b else 0)
+            ip += 1
+            continue
+        if op == 20:
+            b = stack.pop()
+            a = stack.pop()
+            stack.append(1 if a != 0 and b != 0 else 0)
             ip += 1
             continue
         raise RuntimeError(f"Unknown MiniFALSE opcode {op}")
@@ -556,6 +598,11 @@ def decode_exact_power(value: int, base: int) -> int | None:
     return exp if cur == 1 else None
 
 
+def false_source_codes(path: Path) -> list[int]:
+    source = path.read_text(encoding="utf-8")
+    return [ord(char) for char in source]
+
+
 def run_rfractran_trace(frac: FractranProgram, n: int, tries: int = 10000) -> list[int]:
     nums = ",".join(str(x) for x in frac.numerators)
     dens = ",".join(str(x) for x in frac.denominators)
@@ -590,42 +637,51 @@ def run_rfractran_trace(frac: FractranProgram, n: int, tries: int = 10000) -> li
 
 def run_chain(frac: FractranProgram, n: int) -> list[int]:
     ws_source = WS_VM.read_text(encoding="utf-8")
-    false_ops, false_args = assemble_false(FALSE_VM)
     env = {
         "globals": {"ip": 0, "op": 0, "arg": 0, "a": 0, "b": 0},
         "arrays": {
-            "f_ops": list(false_ops),
-            "f_args": list(false_args),
-            "f_locals": [n] + [0] * 7,
+            "false_src": false_source_codes(FALSE_VM),
+            "f_locals": [0] * FALSE_LOCAL_COUNT,
             "f_stack": [],
+            "call_ret": [],
+            "call_end": [],
+            "call_mode": [],
+            "call_cond": [],
+            "call_body": [],
             "frac_nums": list(frac.numerators),
             "frac_dens": list(frac.denominators),
         },
     }
-    return run_ws(ws_source, env)
+    env["arrays"]["f_locals"][FALSE_VAR_INDEX["x"]] = n
+    return run_raw_whitespace(ws_source, env)
 
 
 def run_chain_trace(frac: FractranProgram, n: int, steps: int) -> list[int]:
     ws_source = WS_VM.read_text(encoding="utf-8")
-    false_ops, false_args = assemble_false(FALSE_TRACE_VM)
     env = {
         "globals": {"ip": 0, "op": 0, "arg": 0, "a": 0, "b": 0},
         "arrays": {
-            "f_ops": list(false_ops),
-            "f_args": list(false_args),
-            "f_locals": [n, 0, 0, 0, 0, 0, steps, 0],
+            "false_src": false_source_codes(FALSE_TRACE_VM),
+            "f_locals": [0] * FALSE_LOCAL_COUNT,
             "f_stack": [],
+            "call_ret": [],
+            "call_end": [],
+            "call_mode": [],
+            "call_cond": [],
+            "call_body": [],
             "frac_nums": list(frac.numerators),
             "frac_dens": list(frac.denominators),
         },
     }
-    return run_ws(ws_source, env)
+    env["arrays"]["f_locals"][FALSE_VAR_INDEX["x"]] = n
+    env["arrays"]["f_locals"][FALSE_VAR_INDEX["s"]] = steps
+    return run_raw_whitespace(ws_source, env)
 
 
 def verify_program(name: str, n: int) -> tuple[list[int], list[int], list[int]]:
     frac = load_fractran(name)
     direct_frac = run_fractran_direct(frac, n)
-    false_ops, false_args = assemble_false(FALSE_VM)
+    false_ops, false_args = compile_false_file(FALSE_VM)
     direct_false = run_false_direct(false_ops, false_args, n, frac)
     chained = run_chain(frac, n)
     if direct_frac != direct_false or direct_false != chained:
@@ -639,7 +695,7 @@ def verify_against_rfractran(name: str, n: int, tries: int = 10000) -> dict[str,
     frac = load_fractran(name)
     python_trace = run_fractran_trace(frac, n, step_limit=tries)
     r_trace = run_rfractran_trace(frac, n, tries=tries)
-    false_ops, false_args = assemble_false(FALSE_VM)
+    false_ops, false_args = compile_false_file(FALSE_VM)
     false_final = run_false_direct(false_ops, false_args, n, frac)
     chained_final = run_chain(frac, n)
 
@@ -671,7 +727,7 @@ def verify_trace_against_rfractran(name: str, n: int, steps: int) -> dict[str, l
     frac = load_fractran(name)
     python_trace = run_fractran_trace(frac, n, step_limit=steps)
     r_trace = run_rfractran_trace(frac, n, tries=steps)
-    false_ops, false_args = assemble_false(FALSE_TRACE_VM)
+    false_ops, false_args = compile_false_file(FALSE_TRACE_VM)
     false_trace = run_false_trace_direct(false_ops, false_args, n, frac, steps)
     chained_trace = run_chain_trace(frac, n, steps)
 

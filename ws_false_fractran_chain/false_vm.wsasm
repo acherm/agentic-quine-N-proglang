@@ -1,126 +1,424 @@
-# Fixed MiniWhitespace interpreter for MiniFALSE bytecode.
+# Fixed MiniWhitespace interpreter for a bounded raw FALSE subset.
+#
+# globals:
+#   ip   = current FALSE source index
+#   op   = current frame end (exclusive)
+#   arg  = current source character
+#   a,b  = scratch
+#   c,d  = persistent loop metadata scratch
+#   tmp0,tmp1 = array helper scratch injected by the Whitespace compiler
+#
+# arrays:
+#   false_src   = raw FALSE source as ASCII codes
+#   f_locals    = FALSE variables a-z
+#   f_stack     = FALSE data stack
+#   call_ret    = return pc for nested block execution
+#   call_end    = return end for nested block execution
+#   call_mode   = 0 normal block, 1 loop condition, 2 loop body
+#   call_cond   = encoded condition block for loops
+#   call_body   = encoded body block for loops
+#   frac_nums   = FRACTRAN numerators
+#   frac_dens   = FRACTRAN denominators
+#
+# Block encoding is: start * 1000 + end
 
-loop:
-gload ip
-readarr f_ops
+init:
+lenarr false_src
 gstore op
+push 0
+gstore ip
+jump exec_loop
+
+advance_one:
+gload ip
+push 1
+add
+gstore ip
+jump exec_loop
+
+exec_loop:
+gload ip
+gload op
+lt
+jz frame_return
 
 gload ip
-readarr f_args
+readarr false_src
 gstore arg
 
-gload op
-push 0
+gload arg
+push 32
 eq
-jnz halt_vm
+jnz advance_one
 
-gload op
-push 1
-eq
-jnz handle_push
-
-gload op
-push 2
-eq
-jnz handle_load
-
-gload op
-push 3
-eq
-jnz handle_store
-
-gload op
-push 4
-eq
-jnz handle_add
-
-gload op
-push 5
-eq
-jnz handle_sub
-
-gload op
-push 6
-eq
-jnz handle_mul
-
-gload op
-push 7
-eq
-jnz handle_div
-
-gload op
-push 8
-eq
-jnz handle_mod
-
-gload op
-push 9
-eq
-jnz handle_eq
-
-gload op
+gload arg
 push 10
 eq
-jnz handle_lt
+jnz advance_one
 
-gload op
-push 11
+gload arg
+push 9
 eq
-jnz handle_jump
+jnz advance_one
 
-gload op
-push 12
+gload arg
+push 48
 eq
-jnz handle_jz
+jnz handle_zero
 
-gload op
-push 13
+gload arg
+push 49
 eq
-jnz handle_lenarr
+jnz handle_one
 
-gload op
-push 14
+gload arg
+push 91
 eq
-jnz handle_getarr
+jnz handle_block
 
-gload op
-push 15
+gload arg
+push 63
+eq
+jnz handle_conditional
+
+gload arg
+push 35
+eq
+jnz handle_while
+
+gload arg
+push 46
 eq
 jnz handle_print
 
-jump halt_vm
-
-handle_push:
 gload arg
+push 92
+eq
+jnz handle_swap
+
+gload arg
+push 43
+eq
+jnz handle_add
+
+gload arg
+push 45
+eq
+jnz handle_sub
+
+gload arg
+push 42
+eq
+jnz handle_mul
+
+gload arg
+push 47
+eq
+jnz handle_div
+
+gload arg
+push 62
+eq
+jnz handle_gt
+
+gload arg
+push 61
+eq
+jnz handle_eq
+
+gload arg
+push 38
+eq
+jnz handle_and
+
+gload arg
+push 96
+gt
+jz halt_vm
+
+gload arg
+push 123
+lt
+jz halt_vm
+
+jump handle_var
+
+handle_zero:
+push 0
 arrpush f_stack
 gload ip
 push 1
 add
 gstore ip
-jump loop
+jump exec_loop
 
-handle_load:
+handle_one:
+push 1
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump exec_loop
+
+handle_block:
+gload ip
+push 1
+add
+gstore a
+push 1
+gstore b
+
+block_scan:
+gload a
+readarr false_src
+gstore arg
+
 gload arg
+push 91
+eq
+jnz block_open
+
+gload arg
+push 93
+eq
+jnz block_close
+
+block_next:
+gload a
+push 1
+add
+gstore a
+jump block_scan
+
+block_open:
+gload b
+push 1
+add
+gstore b
+jump block_next
+
+block_close:
+gload b
+push 1
+sub
+gstore b
+gload b
+jz block_done
+jump block_next
+
+block_done:
+gload ip
+push 1
+add
+push 1000
+mul
+gload a
+add
+arrpush f_stack
+gload a
+push 1
+add
+gstore ip
+jump exec_loop
+
+handle_var:
+gload ip
+push 1
+add
+readarr false_src
+gstore a
+
+gload a
+push 58
+eq
+jnz handle_store_var
+
+gload a
+push 59
+eq
+jnz handle_fetch_or_intrinsic
+
+jump halt_vm
+
+handle_store_var:
+arrpop f_stack
+gstore b
+gload arg
+push 97
+sub
+gload b
+writearr f_locals
+gload ip
+push 2
+add
+gstore ip
+jump exec_loop
+
+handle_fetch_or_intrinsic:
+gload ip
+push 2
+add
+readarr false_src
+gstore b
+
+gload b
+push 33
+eq
+jnz handle_intrinsic
+
+gload arg
+push 97
+sub
 readarr f_locals
 arrpush f_stack
 gload ip
-push 1
+push 2
 add
 gstore ip
-jump loop
+jump exec_loop
 
-handle_store:
+handle_intrinsic:
+gload arg
+push 108
+eq
+jnz intrinsic_len
+
+gload arg
+push 110
+eq
+jnz intrinsic_num
+
+gload arg
+push 100
+eq
+jnz intrinsic_den
+
+jump halt_vm
+
+intrinsic_len:
+lenarr frac_nums
+arrpush f_stack
+gload ip
+push 3
+add
+gstore ip
+jump exec_loop
+
+intrinsic_num:
+arrpop f_stack
+gstore b
+gload b
+readarr frac_nums
+arrpush f_stack
+gload ip
+push 3
+add
+gstore ip
+jump exec_loop
+
+intrinsic_den:
+arrpop f_stack
+gstore b
+gload b
+readarr frac_dens
+arrpush f_stack
+gload ip
+push 3
+add
+gstore ip
+jump exec_loop
+
+handle_conditional:
 arrpop f_stack
 gstore a
-gload arg
+arrpop f_stack
+gstore b
+gload b
+jz skip_conditional
+
+gload ip
+push 1
+add
+arrpush call_ret
+gload op
+arrpush call_end
+push 0
+arrpush call_mode
+push 0
+arrpush call_cond
+push 0
+arrpush call_body
+
 gload a
-writearr f_locals
+push 1000
+div
+gstore ip
+gload a
+push 1000
+mod
+gstore op
+jump exec_loop
+
+skip_conditional:
 gload ip
 push 1
 add
 gstore ip
-jump loop
+jump exec_loop
+
+handle_while:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+
+gload ip
+push 1
+add
+arrpush call_ret
+gload op
+arrpush call_end
+push 1
+arrpush call_mode
+gload a
+arrpush call_cond
+gload b
+arrpush call_body
+
+gload a
+push 1000
+div
+gstore ip
+gload a
+push 1000
+mod
+gstore op
+jump exec_loop
+
+handle_print:
+arrpop f_stack
+emit
+gload ip
+push 1
+add
+gstore ip
+jump exec_loop
+
+handle_swap:
+arrpop f_stack
+gstore a
+arrpop f_stack
+gstore b
+gload a
+arrpush f_stack
+gload b
+arrpush f_stack
+gload ip
+push 1
+add
+gstore ip
+jump exec_loop
 
 handle_add:
 arrpop f_stack
@@ -135,7 +433,7 @@ gload ip
 push 1
 add
 gstore ip
-jump loop
+jump exec_loop
 
 handle_sub:
 arrpop f_stack
@@ -150,7 +448,7 @@ gload ip
 push 1
 add
 gstore ip
-jump loop
+jump exec_loop
 
 handle_mul:
 arrpop f_stack
@@ -165,7 +463,7 @@ gload ip
 push 1
 add
 gstore ip
-jump loop
+jump exec_loop
 
 handle_div:
 arrpop f_stack
@@ -180,22 +478,22 @@ gload ip
 push 1
 add
 gstore ip
-jump loop
+jump exec_loop
 
-handle_mod:
+handle_gt:
 arrpop f_stack
 gstore b
 arrpop f_stack
 gstore a
 gload a
 gload b
-mod
+gt
 arrpush f_stack
 gload ip
 push 1
 add
 gstore ip
-jump loop
+jump exec_loop
 
 handle_eq:
 arrpop f_stack
@@ -210,100 +508,105 @@ gload ip
 push 1
 add
 gstore ip
-jump loop
+jump exec_loop
 
-handle_lt:
+handle_and:
 arrpop f_stack
 gstore b
 arrpop f_stack
 gstore a
 gload a
 gload b
-lt
+mul
+push 0
+gt
 arrpush f_stack
 gload ip
 push 1
 add
 gstore ip
-jump loop
+jump exec_loop
 
-handle_jump:
-gload arg
+frame_return:
+lenarr call_mode
+jz halt_vm
+
+arrpop call_body
+gstore d
+arrpop call_cond
+gstore c
+arrpop call_mode
+gstore arg
+arrpop call_end
+gstore op
+arrpop call_ret
 gstore ip
-jump loop
 
-handle_jz:
-arrpop f_stack
-gstore a
-gload a
-jz do_jump
-gload ip
-push 1
-add
-gstore ip
-jump loop
-
-do_jump:
-gload arg
-gstore ip
-jump loop
-
-handle_lenarr:
 gload arg
 push 0
 eq
-jz len_dens
-lenarr frac_nums
-arrpush f_stack
-gload ip
-push 1
-add
-gstore ip
-jump loop
+jnz exec_loop
 
-len_dens:
-lenarr frac_dens
-arrpush f_stack
-gload ip
-push 1
-add
-gstore ip
-jump loop
-
-handle_getarr:
-arrpop f_stack
-gstore a
 gload arg
-push 0
+push 1
 eq
-jz get_dens
-gload a
-readarr frac_nums
-arrpush f_stack
-gload ip
-push 1
-add
-gstore ip
-jump loop
+jnz loop_cond_done
 
-get_dens:
-gload a
-readarr frac_dens
-arrpush f_stack
-gload ip
-push 1
-add
-gstore ip
-jump loop
+gload arg
+push 2
+eq
+jnz loop_body_done
 
-handle_print:
+jump halt_vm
+
+loop_cond_done:
 arrpop f_stack
-emit
+gstore b
+gload b
+jz exec_loop
+
 gload ip
-push 1
-add
+arrpush call_ret
+gload op
+arrpush call_end
+push 2
+arrpush call_mode
+gload c
+arrpush call_cond
+gload d
+arrpush call_body
+
+gload d
+push 1000
+div
 gstore ip
-jump loop
+gload d
+push 1000
+mod
+gstore op
+jump exec_loop
+
+loop_body_done:
+gload ip
+arrpush call_ret
+gload op
+arrpush call_end
+push 1
+arrpush call_mode
+gload c
+arrpush call_cond
+gload d
+arrpush call_body
+
+gload c
+push 1000
+div
+gstore ip
+gload c
+push 1000
+mod
+gstore op
+jump exec_loop
 
 halt_vm:
 halt

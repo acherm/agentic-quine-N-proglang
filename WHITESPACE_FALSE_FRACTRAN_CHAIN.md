@@ -21,16 +21,16 @@ For the exact implementation status and the qualified meaning of "pure" in this 
 We instantiate the chain as:
 
 ```text
-L0 = MiniWhitespace
-L1 = MiniFALSE
-L2 = MiniFRACTRAN
+L0 = Whitespace
+L1 = FALSE
+L2 = FRACTRAN
 ```
 
 with:
 
-- `I1`: a fixed MiniWhitespace program that interprets MiniFALSE bytecode,
-- `I2`: a fixed MiniFALSE program that interprets MiniFRACTRAN,
-- `p`: a variable MiniFRACTRAN program.
+- `I1`: a fixed Whitespace artifact,
+- `I2`: a fixed FALSE artifact,
+- `p`: a variable FRACTRAN program.
 
 The corresponding semantic equation is:
 
@@ -38,27 +38,37 @@ The corresponding semantic equation is:
 [[I1]]_Whitespace( encode1(I2, encode2(p, input)) ) = [[p]]_FRACTRAN(input)
 ```
 
+In the current implementation, `I1` is executed from raw Whitespace concrete syntax and `I2` is supplied as raw FALSE source that the Whitespace layer lexes and interprets itself. The remaining host-side normalization step is lower in the tower: the FRACTRAN program is still passed in as numerator/denominator arrays rather than parsed from raw `.frac` text inside FALSE.
+
 The executable prototype lives in:
 
 - [ws_false_fractran_chain/chain.py](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/chain.py)
+- [ws_false_fractran_chain/source_langs.py](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/source_langs.py)
+- [ws_false_fractran_chain/false_vm.ws](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.ws)
 - [ws_false_fractran_chain/false_vm.wsasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.wsasm)
-- [ws_false_fractran_chain/fractran_vm.fasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.fasm)
-- [ws_false_fractran_chain/fractran_trace_vm.fasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_trace_vm.fasm)
+- [ws_false_fractran_chain/build_raw_whitespace_vm.py](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/build_raw_whitespace_vm.py)
+- [ws_false_fractran_chain/fractran_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.false)
+- [ws_false_fractran_chain/fractran_trace_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_trace_vm.false)
 - [ws_false_fractran_chain/programs](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/programs)
 
 ## 2. Why These Three
 
 ### Whitespace
 
-Whitespace is a classic esolang whose surface syntax is made only of spaces, tabs, and newlines. For an executable prototype, the practical choice is to use a normalized assembly form rather than raw invisible characters.
+Whitespace is a classic esolang whose surface syntax is made only of spaces, tabs, and newlines.
 
-That is what [false_vm.wsasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.wsasm) is: a readable, stack-machine representation of a Whitespace-like execution model.
+The runtime artifact is now [false_vm.ws](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.ws), a concrete Whitespace file containing only whitespace characters. For maintainability, it is generated from [false_vm.wsasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.wsasm) by [build_raw_whitespace_vm.py](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/build_raw_whitespace_vm.py).
 
 ### FALSE
 
-FALSE is a tiny, stack-based esolang with a strongly concatenative style. It is a good middle layer because it is expressive enough to host an interpreter, but still compact enough to normalize into bytecode.
+FALSE is a tiny, stack-based esolang with a strongly concatenative style. It is a good middle layer because it is expressive enough to host an interpreter, but still compact enough to support a bounded source-faithful subset inside the Whitespace layer.
 
-That is what [fractran_vm.fasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.fasm) represents: a MiniFALSE bytecode program that interprets FRACTRAN.
+The fixed interpreter artifacts are now raw FALSE source files:
+
+- [fractran_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.false)
+- [fractran_trace_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_trace_vm.false)
+
+They use ordinary FALSE surface forms such as variables with `:` and `;`, lambdas `[ ... ]`, conditionals `?`, loops `#`, stack operators, and arithmetic.
 
 ### FRACTRAN
 
@@ -68,33 +78,50 @@ This makes it a strong bottom layer because its semantics are simple, mathematic
 
 ## 3. Prototype Structure
 
-### Stage 1: Python hosts MiniWhitespace
+### Stage 1: Python hosts Whitespace
 
 [chain.py](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/chain.py) implements:
 
-- a MiniWhitespace assembly interpreter,
-- a MiniFALSE assembler and direct interpreter,
-- a direct MiniFRACTRAN interpreter for verification.
+- a concrete Whitespace interpreter,
+- a raw FALSE parser/compiler used for direct verification,
+- a direct FALSE VM executor,
+- a direct FRACTRAN interpreter for verification.
 
 Python is the external host only. It is not one of the three chain languages.
 
-### Stage 2: MiniWhitespace hosts MiniFALSE
+### Stage 2: Whitespace hosts FALSE
 
-[false_vm.wsasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.wsasm) is a fixed MiniWhitespace program that interprets MiniFALSE bytecode arrays:
+[false_vm.ws](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.ws) is a fixed Whitespace program. Operationally, it interprets raw FALSE source characters supplied through:
 
-- `f_ops`
-- `f_args`
+- `false_src`
 - `f_locals`
 - `f_stack`
+- `call_ret`
+- `call_end`
+- `call_mode`
+- `call_cond`
+- `call_body`
 
-It also gives the MiniFALSE level access to FRACTRAN data arrays:
+The Whitespace level now performs its own source-driven FALSE execution for a bounded subset of FALSE. In practice, it handles:
+
+- whitespace skipping,
+- `0` and `1`,
+- variables with `:` and `;`,
+- block literals `[ ... ]`,
+- conditionals `?`,
+- loops `#`,
+- `.` and `\\`,
+- `+ - * / > = &`,
+- the FRACTRAN intrinsics `l;!`, `n;!`, and `d;!`.
+
+It also gives the FALSE level access to FRACTRAN data arrays:
 
 - `frac_nums`
 - `frac_dens`
 
-### Stage 3: MiniFALSE hosts FRACTRAN
+### Stage 3: FALSE hosts FRACTRAN
 
-[fractran_vm.fasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.fasm) is a fixed MiniFALSE program implementing the halting FRACTRAN semantics:
+[fractran_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.false) is a fixed FALSE program implementing the halting FRACTRAN semantics:
 
 1. scan the fraction list left to right,
 2. find the first denominator dividing the current integer,
@@ -102,9 +129,9 @@ It also gives the MiniFALSE level access to FRACTRAN data arrays:
 4. restart the scan,
 5. halt when no fraction applies.
 
-For nonterminating workloads such as the prime generator, the prototype also includes a second fixed MiniFALSE VM:
+For nonterminating workloads such as the prime generator, the prototype also includes a second fixed FALSE VM:
 
-- [fractran_trace_vm.fasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_trace_vm.fasm)
+- [fractran_trace_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_trace_vm.false)
 
 This trace VM:
 
@@ -114,7 +141,7 @@ This trace VM:
 
 That makes nonterminating FRACTRAN programs testable and comparable against an external oracle.
 
-### Stage 4: MiniFRACTRAN programs are runtime data
+### Stage 4: FRACTRAN programs are runtime data
 
 The current sample FRACTRAN programs are:
 
@@ -162,9 +189,9 @@ python3 ws_false_fractran_chain/chain.py run halve_then_triple 14
 
 the execution path is:
 
-1. Python interprets the fixed MiniWhitespace file [false_vm.wsasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.wsasm)
-2. that MiniWhitespace program interprets the fixed MiniFALSE file [fractran_vm.fasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.fasm)
-3. that MiniFALSE program interprets the FRACTRAN program [halve_then_triple.frac](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/programs/halve_then_triple.frac)
+1. Python interprets the fixed Whitespace file [false_vm.ws](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.ws)
+2. the fixed FALSE file [fractran_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.false) is supplied as raw source to that Whitespace VM
+3. that FALSE program interprets the FRACTRAN program [halve_then_triple.frac](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/programs/halve_then_triple.frac)
 4. the FRACTRAN result is emitted as output
 
 For input `14`, the bottom semantics are:
@@ -177,10 +204,10 @@ and the full chain preserves that result.
 
 ## 5. Relation to the Formal Framework
 
-This prototype is again a **strongly pure interpreter chain** within the normalized `MiniWhitespace -> MiniFALSE -> MiniFRACTRAN` model:
+This prototype is again a **strongly pure interpreter chain** within the normalized execution model, and it is now more source-faithful at the top two semantic levels:
 
-- the MiniWhitespace interpreter artifact is fixed,
-- the MiniFALSE interpreter artifact is fixed,
+- the Whitespace interpreter artifact is fixed,
+- the FALSE interpreter artifact is fixed,
 - the FRACTRAN program is runtime data,
 - the user input integer is runtime data.
 
@@ -190,7 +217,7 @@ So under the framework:
 - **artifact-fixed**,
 - **runtime-fed**.
 
-That makes it structurally analogous to the "pure triple chain" idea in the ArnoldC repository, but with a very different set of languages.
+That makes it structurally analogous to the "pure triple chain" idea in the ArnoldC repository, but with a different fidelity split: raw artifacts at the top two levels, and one remaining host-side normalization boundary at FRACTRAN input representation.
 
 ## 6. Running It
 
@@ -243,19 +270,19 @@ The cross-interpreter test in [test_with_rfractran.py](/Users/mathieuacher/SANDB
 
 1. direct FRACTRAN execution in Python,
 2. external FRACTRAN execution via `Rfractran`,
-3. the fixed MiniFALSE FRACTRAN interpreter,
-4. the full MiniWhitespace -> MiniFALSE -> FRACTRAN chain.
+3. the fixed raw FALSE FRACTRAN interpreter,
+4. the full Whitespace -> FALSE -> FRACTRAN chain.
 
 For terminating FRACTRAN programs, the test checks:
 
 - Python trace = Rfractran trace
-- MiniFALSE final result = final FRACTRAN value
+- raw FALSE interpreter final result = final FRACTRAN value
 - full chain final result = final FRACTRAN value
 
 For Conway's nonterminating prime generator, the test checks a bounded trace prefix:
 
 - Python FRACTRAN prefix = Rfractran prefix
-- MiniFALSE trace VM prefix = Python prefix
+- raw FALSE trace VM prefix = Python prefix
 - full Whitespace -> FALSE -> FRACTRAN trace prefix = Python prefix
 
 and then extracts powers of `2` from that chain-produced trace to recover the first primes.
@@ -311,15 +338,15 @@ So it tests the framework against **heterogeneous** esoteric computation models,
 
 That is the main point:
 
-> the framework is robust across esolangs with very different semantics, provided each stage is normalized into a bounded executable representation.
+> the framework is robust across esolangs with very different semantics, provided each stage exposes a bounded executable representation to the next one.
 
 ## 9. Limits
 
-This is still a normalized executable subset, not a full implementation of raw surface syntax:
+This is still a bounded executable subset, not a full implementation of all three raw surface languages:
 
-- the Whitespace layer uses readable assembly instead of invisible characters,
-- the FALSE layer uses bytecode rather than full source notation,
-- the FRACTRAN programs are still integer-oriented, even when the underlying mathematics is rich.
+- the checked-in Whitespace runtime artifact is real whitespace, but it is generated from a readable `.wsasm` source for maintainability,
+- the Whitespace layer implements a bounded raw FALSE subset rather than the whole FALSE language,
+- the FRACTRAN programs are still passed as integer arrays rather than parsed from raw `.frac` text inside FALSE.
 
 Those are deliberate choices. The purpose is to make the **interpreter chain** concrete and testable.
 
