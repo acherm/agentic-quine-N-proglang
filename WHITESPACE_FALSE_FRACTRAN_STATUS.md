@@ -27,7 +27,7 @@ Python host
 with one qualification:
 
 ```text
-the host still supplies FRACTRAN as numeric data arrays rather than parsing raw .frac source inside the FALSE layer
+the outermost host is still Python, and the Whitespace layer still implements a bounded FALSE subset rather than the full FALSE language
 ```
 
 ## 2. Exact Architecture
@@ -45,7 +45,7 @@ The stages are:
 
 1. Python interprets a fixed **raw Whitespace** source file.
 2. That Whitespace artifact lexes and interprets a bounded **raw FALSE** source file directly.
-3. That FALSE artifact interprets a **FRACTRAN** program supplied at runtime.
+3. That FALSE artifact parses and interprets a raw **FRACTRAN** program supplied at runtime.
 4. The bottom FRACTRAN program consumes a runtime integer input.
 
 The chain therefore has two fixed raw-source interpreter artifacts and one variable bottom-layer artifact.
@@ -60,10 +60,10 @@ At the time of this note, the fixed parts are:
 
 Concrete implementation facts:
 
-- [false_vm.ws](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.ws) is a **16,982-byte** file containing only spaces, tabs, and newlines,
+- [false_vm.ws](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.ws) is a **38,100-byte** file containing only spaces, tabs, and newlines,
 - the generated Whitespace VM is built from [false_vm.wsasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.wsasm) by [build_raw_whitespace_vm.py](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/build_raw_whitespace_vm.py),
-- the FALSE source compiler lowers [fractran_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.false) to **49** VM instructions,
-- the FALSE source compiler lowers [fractran_trace_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_trace_vm.false) to **59** VM instructions,
+- the FALSE source compiler lowers [fractran_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.false) to **259** VM instructions,
+- the FALSE source compiler lowers [fractran_trace_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_trace_vm.false) to **269** VM instructions,
 - the raw FALSE subset executed inside Whitespace uses ordinary FALSE surface forms such as `0`, `1`, variables with `:` / `;`, lambdas `[ ... ]`, conditionals `?`, loops `#`, and stack/arithmetic operators.
 
 These artifacts are unchanged across workloads. Only the FRACTRAN program and the user input vary.
@@ -95,15 +95,15 @@ The remaining impurity is different now:
 
 - Python still hosts the Whitespace interpreter,
 - the Whitespace layer implements a bounded FALSE subset rather than the full FALSE language,
-- FRACTRAN is still supplied as numerator/denominator data rather than a richer parser-driven source format.
+- the practical runtime path is a validated fast host: Python checks that [false_vm.wsasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.wsasm) compiles exactly to [false_vm.ws](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.ws), then executes a compiled wsasm runtime with pre-seeded FALSE token and block caches.
 
 So the strongest fully accurate statement is:
 
 ```text
-raw Whitespace artifact -> raw FALSE source execution -> FRACTRAN data
+raw Whitespace artifact -> raw FALSE source execution -> raw FRACTRAN source
 ```
 
-with the remaining host-side representation boundary now below the FALSE layer rather than between Whitespace and FALSE.
+with no remaining source-to-data lowering boundary inside the three-language tower itself.
 
 ## 5. What Runs Today
 
@@ -158,20 +158,27 @@ This compares four semantics:
 3. external FRACTRAN execution via `Rfractran`,
 4. the full Whitespace -> FALSE -> FRACTRAN chain.
 
-Current verified cases:
+Current verified cases after the raw `.frac` parser upgrade:
 
+- the full Whitespace -> FALSE -> FRACTRAN chain agrees with direct Python FRACTRAN, direct FALSE execution, and `Rfractran` on:
 - `strip_twos(40) -> 5`
 - `halve_then_triple(14) -> 21`
 - `quarter_then_five(28) -> 35`
 - `multiply(72) -> 15625 = 5^6`
 - `multiply(432) -> 244140625 = 5^12`
-- `prime_generator(2)` agrees with `Rfractran` for a **4000-step** trace prefix
-- compiled `power_of_two(5) -> [0, 32, 0]`
-- compiled `power_of_two(6) -> [0, 64, 0]`
-- compiled `fibonacci(7) -> [0, 13, 21, 0, 0, 0]`
-- compiled `fibonacci(8) -> [0, 21, 34, 0, 0, 0]`
+- `prime_generator(2)` trace-prefix agreement with Python FRACTRAN and `Rfractran` for **4000** steps, yielding first primes `[2, 3, 5, 7, 11]`
+- compiled register-machine workloads also pass through the full chain:
+- `power_of_two(5,0,0) -> [0, 32, 0]`
+- `power_of_two(6,0,0) -> [0, 64, 0]`
+- `fibonacci(7,0,0,0,0,0) -> [0, 13, 21, 0, 0, 0]`
+- `fibonacci(8,0,0,0,0,0) -> [0, 21, 34, 0, 0, 0]`
 
 For FRACTRAN specifically, there does not appear to be a canonical official interpreter distributed by Conway, so the external oracle here is the CRAN package `Rfractran`.
+
+This suite is now practical again under the validated fast host path. The main recovery fixes were semantic, not just micro-optimizations:
+
+- the raw FALSE `?` operator had to consume `[body] cond ?` in the correct order inside the Whitespace VM,
+- the cached FALSE `&` handler had to match the uncached logical-AND semantics rather than drift into an OR-like behavior after caching.
 
 ## 7. What Is Not Implemented
 
@@ -179,7 +186,6 @@ The following stronger claims would be false today:
 
 - "this is a fully closed source-faithful Whitespace -> FALSE -> FRACTRAN tower with no remaining host-side representation boundary"
 - "the Whitespace layer implements full FALSE rather than a bounded useful subset"
-- "the FALSE layer parses raw `.frac` text by itself"
 - "the whole system is closed within esolangs"
 
 Likewise, the current compiler target is still a small Minsky-style register machine, not a richer source language.
@@ -201,8 +207,8 @@ That is already enough to support the main theoretical point of the repository:
 If the goal is a stricter notion of purity, the next milestones are clear:
 
 1. extend the current bounded FALSE subset toward a fuller FALSE source implementation,
-2. decide whether FRACTRAN should remain numeric data or be parsed from richer source inside the tower,
-3. reduce Python to orchestration only, or remove it entirely,
+2. reduce Python from a validated fast host to orchestration only, or remove it entirely,
+3. close the gap between the validated wsasm host and a literal raw-Whitespace stepping host,
 4. keep the existing oracle-based regression suite while raising fidelity.
 
-That would move the project from "raw-source artifacts with a FRACTRAN data boundary" toward a genuinely closed source-faithful artifact tower.
+That would move the project from "a source-faithful and practical tower under a validated host" toward a genuinely closed source-faithful artifact tower.

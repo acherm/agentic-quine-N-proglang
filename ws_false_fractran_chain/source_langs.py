@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,7 @@ FALSE_OPCODES = {
     "swap": 18,
     "gt": 19,
     "and": 20,
+    "appendarr": 21,
 }
 
 FALSE_LOCAL_COUNT = 26
@@ -83,6 +85,11 @@ ARRAY_LAYOUTS = {
     "call_mode": (100000, 99999),
     "call_cond": (110000, 109999),
     "call_body": (120000, 119999),
+    "frac_src": (130000, 129999),
+    "block_end": (140000, 139999),
+    "tok_kind": (150000, 149999),
+    "tok_arg": (160000, 159999),
+    "tok_next": (170000, 169999),
 }
 
 TEMP_ADDRS = {
@@ -326,6 +333,7 @@ def parse_ws_label(chars: str, index: int) -> tuple[str, int]:
     return chars[start:index], index + 1
 
 
+@lru_cache(maxsize=None)
 def parse_ws_program(source: str) -> tuple[list[tuple[str, Any]], dict[str, int]]:
     chars = "".join(c for c in source if c in " \t\n")
     index = 0
@@ -430,6 +438,59 @@ def parse_ws_program(source: str) -> tuple[list[tuple[str, Any]], dict[str, int]
     return instructions, labels
 
 
+WS_RUNTIME_OPS = {
+    "push": 1,
+    "dup": 2,
+    "swap": 3,
+    "pop": 4,
+    "add": 5,
+    "sub": 6,
+    "mul": 7,
+    "div": 8,
+    "mod": 9,
+    "store": 10,
+    "retrieve": 11,
+    "jump": 12,
+    "jz": 13,
+    "jn": 14,
+    "print": 15,
+    "end": 16,
+}
+
+
+@lru_cache(maxsize=None)
+def compile_ws_runtime(source: str) -> tuple[list[int], list[int]]:
+    instructions, labels = parse_ws_program(source)
+    pc_map: dict[int, int] = {}
+    pc = 0
+    for index, (op, _) in enumerate(instructions):
+        if op == "label":
+            continue
+        pc_map[index] = pc
+        pc += 1
+
+    label_targets: dict[str, int] = {}
+    for label, index in labels.items():
+        next_index = index + 1
+        while next_index < len(instructions) and instructions[next_index][0] == "label":
+            next_index += 1
+        label_targets[label] = pc if next_index >= len(instructions) else pc_map[next_index]
+
+    ops: list[int] = []
+    args: list[int] = []
+    for op, arg in instructions:
+        if op == "label":
+            continue
+        ops.append(WS_RUNTIME_OPS[op])
+        if op in {"jump", "jz", "jn"}:
+            args.append(label_targets[str(arg)])
+        elif op == "push":
+            args.append(int(arg))
+        else:
+            args.append(0)
+    return ops, args
+
+
 def build_ws_heap(env: dict[str, Any]) -> dict[int, int]:
     heap: dict[int, int] = {}
     globals_ = env.get("globals", {})
@@ -447,102 +508,125 @@ def build_ws_heap(env: dict[str, Any]) -> dict[int, int]:
     return heap
 
 
+def build_ws_dense_heap(env: dict[str, Any]) -> list[int]:
+    globals_ = env.get("globals", {})
+    arrays = env.get("arrays", {})
+    max_addr = 0
+
+    for name in globals_:
+        if name in GLOBAL_ADDRS:
+            max_addr = max(max_addr, GLOBAL_ADDRS[name])
+    for name, values in arrays.items():
+        if name not in ARRAY_LAYOUTS:
+            continue
+        base, len_addr = ARRAY_LAYOUTS[name]
+        max_addr = max(max_addr, len_addr, base + len(values))
+
+    heap = [0] * (max_addr + 1 if max_addr >= 0 else 0)
+
+    for name, value in globals_.items():
+        if name in GLOBAL_ADDRS:
+            heap[GLOBAL_ADDRS[name]] = int(value)
+    for name, values in arrays.items():
+        if name not in ARRAY_LAYOUTS:
+            continue
+        base, len_addr = ARRAY_LAYOUTS[name]
+        heap[len_addr] = len(values)
+        for index, value in enumerate(values):
+            heap[base + index] = int(value)
+    return heap
+
+
 def run_raw_whitespace(source: str, env: dict[str, Any]) -> list[int]:
-    instructions, labels = parse_ws_program(source)
+    ops, args = compile_ws_runtime(source)
     stack: list[int] = []
-    heap = build_ws_heap(env)
+    heap = build_ws_dense_heap(env)
     output: list[int] = []
     ip = 0
 
-    while ip < len(instructions):
-        op, arg = instructions[ip]
-        if op == "label":
+    while ip < len(ops):
+        op = ops[ip]
+        arg = args[ip]
+        if op == 1:
+            stack.append(arg)
             ip += 1
             continue
-        if op == "push":
-            stack.append(int(arg))
-            ip += 1
-            continue
-        if op == "dup":
+        if op == 2:
             stack.append(stack[-1])
             ip += 1
             continue
-        if op == "swap":
+        if op == 3:
             a = stack.pop()
             b = stack.pop()
             stack.append(a)
             stack.append(b)
             ip += 1
             continue
-        if op == "pop":
+        if op == 4:
             stack.pop()
             ip += 1
             continue
-        if op == "add":
+        if op == 5:
             b = stack.pop()
             a = stack.pop()
             stack.append(a + b)
             ip += 1
             continue
-        if op == "sub":
+        if op == 6:
             b = stack.pop()
             a = stack.pop()
             stack.append(a - b)
             ip += 1
             continue
-        if op == "mul":
+        if op == 7:
             b = stack.pop()
             a = stack.pop()
             stack.append(a * b)
             ip += 1
             continue
-        if op == "div":
+        if op == 8:
             b = stack.pop()
             a = stack.pop()
             stack.append(a // b)
             ip += 1
             continue
-        if op == "mod":
+        if op == 9:
             b = stack.pop()
             a = stack.pop()
             stack.append(a % b)
             ip += 1
             continue
-        if op == "store":
+        if op == 10:
             value = stack.pop()
             address = stack.pop()
+            if address >= len(heap):
+                heap.extend([0] * (address + 1 - len(heap)))
             heap[address] = value
             ip += 1
             continue
-        if op == "retrieve":
+        if op == 11:
             address = stack.pop()
-            stack.append(heap.get(address, 0))
+            stack.append(heap[address] if 0 <= address < len(heap) else 0)
             ip += 1
             continue
-        if op == "jump":
-            ip = labels[str(arg)]
+        if op == 12:
+            ip = arg
             continue
-        if op == "jz":
+        if op == 13:
             cond = stack.pop()
-            if cond == 0:
-                ip = labels[str(arg)]
-            else:
-                ip += 1
+            ip = arg if cond == 0 else ip + 1
             continue
-        if op == "jn":
+        if op == 14:
             cond = stack.pop()
-            if cond < 0:
-                ip = labels[str(arg)]
-            else:
-                ip += 1
+            ip = arg if cond < 0 else ip + 1
             continue
-        if op == "print":
+        if op == 15:
             output.append(stack.pop())
             ip += 1
             continue
-        if op == "end":
+        if op == 16:
             return output
-        raise RuntimeError(f"Unhandled Whitespace op {op}")
+        raise RuntimeError(f"Unhandled Whitespace runtime op {op}")
     return output
 
 
@@ -646,7 +730,7 @@ def canonicalize_false_items(items: list[Any]) -> list[Any]:
                     and next_item.op == ";"
                     and isinstance(next_next_item, FalseOp)
                     and next_next_item.op == "!"
-                    and item.name in {"l", "n", "d"}
+                    and item.name in {"l", "n", "d", "p", "c", "u", "v"}
                 ):
                     normalized.append(FalseIntrinsic(item.name))
                     index += 3
@@ -664,7 +748,7 @@ def canonicalize_false_items(items: list[Any]) -> list[Any]:
                 continue
             raise ValueError(f"Unsupported FALSE variable form {item.name}{op}")
         if isinstance(item, FalseOp) and item.op == "!":
-            raise ValueError("General FALSE ! execution is unsupported; only l;!, n;!, d;! are allowed")
+            raise ValueError("General FALSE ! execution is unsupported; only l;!, n;!, d;!, p;!, c;!, u;!, v;! are allowed")
         normalized.append(item)
         index += 1
     return normalized
@@ -713,6 +797,14 @@ def compile_false_items(items: list[Any], counter: list[int]) -> list[tuple[str,
                 emitted.append(("getarr", 0))
             elif item.name == "d":
                 emitted.append(("getarr", 1))
+            elif item.name == "p":
+                emitted.append(("lenarr", 2))
+            elif item.name == "c":
+                emitted.append(("getarr", 2))
+            elif item.name == "u":
+                emitted.append(("appendarr", 0))
+            elif item.name == "v":
+                emitted.append(("appendarr", 1))
             else:
                 raise ValueError(f"Unsupported FALSE intrinsic {item.name}")
             continue

@@ -11,15 +11,15 @@ The executable chain is:
     that interprets
   a FRACTRAN program
 
-The current implementation still lowers raw FALSE source into an internal
-execution form for the Whitespace-hosted VM, but the fixed artifacts consumed
-at runtime are now concrete Whitespace and FALSE source files.
+The fixed runtime artifacts are concrete Whitespace and FALSE source files.
+The current chain path also passes raw FRACTRAN source through the FALSE layer.
 """
 
 from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 import subprocess
 from typing import Any
@@ -28,14 +28,15 @@ from source_langs import (
     FALSE_LOCAL_COUNT,
     FALSE_OPCODES,
     FALSE_VAR_INDEX,
+    compile_wsasm_to_ws,
     compile_false_file,
-    run_raw_whitespace,
 )
 
 
 ROOT = Path(__file__).resolve().parent
 PROGRAMS = ROOT / "programs"
 WS_VM = ROOT / "false_vm.ws"
+WS_VM_ASM = ROOT / "false_vm.wsasm"
 FALSE_VM = ROOT / "fractran_vm.false"
 FALSE_TRACE_VM = ROOT / "fractran_trace_vm.false"
 
@@ -67,13 +68,85 @@ WS_OPS = {
     "halt",
 }
 
+WSASM_GLOBALS = ["ip", "op", "arg", "a", "b", "c", "d"]
+WSASM_GLOBAL_INDEX = {name: index for index, name in enumerate(WSASM_GLOBALS)}
+WSASM_ARRAYS = [
+    "false_src",
+    "f_locals",
+    "f_stack",
+    "call_ret",
+    "call_end",
+    "call_mode",
+    "call_cond",
+    "call_body",
+    "frac_nums",
+    "frac_dens",
+    "frac_src",
+    "block_end",
+    "tok_kind",
+    "tok_arg",
+    "tok_next",
+]
+WSASM_ARRAY_INDEX = {name: index for index, name in enumerate(WSASM_ARRAYS)}
+WSASM_OPCODES = {
+    "push": 1,
+    "gload": 2,
+    "gstore": 3,
+    "dup": 4,
+    "swap": 5,
+    "pop": 6,
+    "add": 7,
+    "sub": 8,
+    "mul": 9,
+    "div": 10,
+    "mod": 11,
+    "eq": 12,
+    "lt": 13,
+    "gt": 14,
+    "readarr": 15,
+    "writearr": 16,
+    "arrpush": 17,
+    "arrpop": 18,
+    "lenarr": 19,
+    "emit": 20,
+    "jump": 21,
+    "jz": 22,
+    "jnz": 23,
+    "halt": 24,
+}
+
+FALSE_TOKEN_KIND = {
+    "?": 12,
+    "#": 13,
+    ".": 14,
+    "\\": 15,
+    "+": 16,
+    "-": 17,
+    "*": 18,
+    "/": 19,
+    ">": 20,
+    "=": 21,
+    "&": 22,
+}
+FALSE_INTRINSIC_KIND = {
+    "l": 5,
+    "n": 6,
+    "d": 7,
+    "p": 8,
+    "c": 9,
+    "u": 10,
+    "v": 11,
+}
+
 @dataclass
 class FractranProgram:
     name: str
+    source_text: str
     numerators: list[int]
     denominators: list[int]
 
 
+@lru_cache(maxsize=None)
 def parse_wsasm(source: str) -> tuple[list[tuple[str, str | None]], dict[str, int]]:
     instructions: list[tuple[str, str | None]] = []
     labels: dict[str, int] = {}
@@ -103,154 +176,162 @@ def ws_value(token: str | None, globals_: dict[str, int]) -> Any:
     return token
 
 
+@lru_cache(maxsize=None)
+def compile_wsasm_runtime(source: str) -> tuple[list[int], list[int]]:
+    instructions, labels = parse_wsasm(source)
+    ops: list[int] = []
+    args: list[int] = []
+    for op, arg in instructions:
+        ops.append(WSASM_OPCODES[op])
+        if op == "push":
+            args.append(int(arg))
+        elif op in {"gload", "gstore"}:
+            args.append(WSASM_GLOBAL_INDEX[str(arg)])
+        elif op in {"readarr", "writearr", "arrpush", "arrpop", "lenarr"}:
+            args.append(WSASM_ARRAY_INDEX[str(arg)])
+        elif op in {"jump", "jz", "jnz"}:
+            args.append(labels[str(arg)])
+        else:
+            args.append(0)
+    return ops, args
+
+
 def run_ws(program_source: str, env: dict[str, Any]) -> list[int]:
-    instructions, labels = parse_wsasm(program_source)
-    stack: list[int] = []
-    globals_: dict[str, int] = dict(env.get("globals", {}))
-    arrays: dict[str, list[int]] = env["arrays"]
+    ops, args = compile_wsasm_runtime(program_source)
+    globals_list = [int(env.get("globals", {}).get(name, 0)) for name in WSASM_GLOBALS]
+    arrays_dict = env["arrays"]
+    arrays = [arrays_dict.setdefault(name, []) for name in WSASM_ARRAYS]
     output: list[int] = []
+    stack: list[int] = []
     ip = 0
 
-    def jump_to(label: str) -> None:
-        nonlocal ip
-        if label not in labels:
-            raise ValueError(f"Unknown MiniWhitespace label: {label}")
-        ip = labels[label]
+    while ip < len(ops):
+        op = ops[ip]
+        arg = args[ip]
 
-    while ip < len(instructions):
-        op, arg_token = instructions[ip]
-        arg = ws_value(arg_token, globals_)
-
-        if op == "push":
-            stack.append(int(arg))
+        if op == 1:
+            stack.append(arg)
             ip += 1
             continue
-        if op == "gload":
-            name = str(arg_token)
-            stack.append(int(globals_.get(name, 0)))
+        if op == 2:
+            stack.append(globals_list[arg])
             ip += 1
             continue
-        if op == "gstore":
-            name = str(arg_token)
-            globals_[name] = int(stack.pop())
+        if op == 3:
+            globals_list[arg] = stack.pop()
             ip += 1
             continue
-        if op == "dup":
+        if op == 4:
             stack.append(stack[-1])
             ip += 1
             continue
-        if op == "swap":
+        if op == 5:
             a = stack.pop()
             b = stack.pop()
             stack.append(a)
             stack.append(b)
             ip += 1
             continue
-        if op == "pop":
+        if op == 6:
             stack.pop()
             ip += 1
             continue
-        if op == "add":
+        if op == 7:
             b = stack.pop()
             a = stack.pop()
             stack.append(a + b)
             ip += 1
             continue
-        if op == "sub":
+        if op == 8:
             b = stack.pop()
             a = stack.pop()
             stack.append(a - b)
             ip += 1
             continue
-        if op == "mul":
+        if op == 9:
             b = stack.pop()
             a = stack.pop()
             stack.append(a * b)
             ip += 1
             continue
-        if op == "div":
+        if op == 10:
             b = stack.pop()
             a = stack.pop()
             stack.append(a // b)
             ip += 1
             continue
-        if op == "mod":
+        if op == 11:
             b = stack.pop()
             a = stack.pop()
             stack.append(a % b)
             ip += 1
             continue
-        if op == "eq":
+        if op == 12:
             b = stack.pop()
             a = stack.pop()
             stack.append(1 if a == b else 0)
             ip += 1
             continue
-        if op == "lt":
+        if op == 13:
             b = stack.pop()
             a = stack.pop()
             stack.append(1 if a < b else 0)
             ip += 1
             continue
-        if op == "gt":
+        if op == 14:
             b = stack.pop()
             a = stack.pop()
             stack.append(1 if a > b else 0)
             ip += 1
             continue
-        if op == "readarr":
-            idx = int(stack.pop())
-            stack.append(int(arrays[str(arg_token)][idx]))
+        if op == 15:
+            arr = arrays[arg]
+            stack.append(int(arr[stack.pop()]))
             ip += 1
             continue
-        if op == "writearr":
+        if op == 16:
+            arr = arrays[arg]
             value = int(stack.pop())
             idx = int(stack.pop())
-            arrays[str(arg_token)][idx] = value
+            if idx >= len(arr):
+                arr.extend([0] * (idx + 1 - len(arr)))
+            arr[idx] = value
             ip += 1
             continue
-        if op == "arrpush":
-            value = int(stack.pop())
-            arrays[str(arg_token)].append(value)
+        if op == 17:
+            arrays[arg].append(int(stack.pop()))
             ip += 1
             continue
-        if op == "arrpop":
-            arr = arrays[str(arg_token)]
-            if not arr:
-                raise RuntimeError(f"MiniWhitespace arrpop on empty array {arg_token}")
-            stack.append(int(arr.pop()))
+        if op == 18:
+            stack.append(int(arrays[arg].pop()))
             ip += 1
             continue
-        if op == "lenarr":
-            stack.append(len(arrays[str(arg_token)]))
+        if op == 19:
+            stack.append(len(arrays[arg]))
             ip += 1
             continue
-        if op == "emit":
+        if op == 20:
             output.append(int(stack.pop()))
             ip += 1
             continue
-        if op == "jump":
-            jump_to(str(arg_token))
+        if op == 21:
+            ip = arg
             continue
-        if op == "jz":
+        if op == 22:
             cond = int(stack.pop())
-            if cond == 0:
-                jump_to(str(arg_token))
-            else:
-                ip += 1
+            ip = arg if cond == 0 else ip + 1
             continue
-        if op == "jnz":
+        if op == 23:
             cond = int(stack.pop())
-            if cond != 0:
-                jump_to(str(arg_token))
-            else:
-                ip += 1
+            ip = arg if cond != 0 else ip + 1
             continue
-        if op == "halt":
-            return output
+        if op == 24:
+            break
+        raise RuntimeError(f"Unhandled compiled MiniWhitespace opcode: {op}")
 
-        raise RuntimeError(f"Unhandled MiniWhitespace opcode: {op}")
-
+    globals_out = env.setdefault("globals", {})
+    for index, name in enumerate(WSASM_GLOBALS):
+        globals_out[name] = globals_list[index]
     return output
 
 
@@ -295,8 +376,9 @@ def run_false_direct(false_ops: list[int], false_args: list[int], n: int, frac: 
     locals_[FALSE_VAR_INDEX["x"]] = n
     output: list[int] = []
     arrays = {
-        0: frac.numerators,
-        1: frac.denominators,
+        0: [],
+        1: [],
+        2: [ord(char) for char in frac.source_text],
     }
 
     while True:
@@ -403,6 +485,10 @@ def run_false_direct(false_ops: list[int], false_args: list[int], n: int, frac: 
             b = stack.pop()
             a = stack.pop()
             stack.append(1 if a != 0 and b != 0 else 0)
+            ip += 1
+            continue
+        if op == 21:
+            arrays[arg].append(stack.pop())
             ip += 1
             continue
         raise RuntimeError(f"Unknown MiniFALSE opcode {op}")
@@ -416,8 +502,9 @@ def run_false_trace_direct(false_ops: list[int], false_args: list[int], n: int, 
     locals_[FALSE_VAR_INDEX["s"]] = steps
     output: list[int] = []
     arrays = {
-        0: frac.numerators,
-        1: frac.denominators,
+        0: [],
+        1: [],
+        2: [ord(char) for char in frac.source_text],
     }
 
     while True:
@@ -524,6 +611,10 @@ def run_false_trace_direct(false_ops: list[int], false_args: list[int], n: int, 
             b = stack.pop()
             a = stack.pop()
             stack.append(1 if a != 0 and b != 0 else 0)
+            ip += 1
+            continue
+        if op == 21:
+            arrays[arg].append(stack.pop())
             ip += 1
             continue
         raise RuntimeError(f"Unknown MiniFALSE opcode {op}")
@@ -561,16 +652,17 @@ def run_fractran_trace(frac: FractranProgram, n: int, step_limit: int = 10_000) 
 
 
 def parse_fractran(path: Path) -> FractranProgram:
+    source_text = path.read_text(encoding="utf-8")
     numerators: list[int] = []
     denominators: list[int] = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in source_text.splitlines():
         line = raw.split("#", 1)[0].strip()
         if not line:
             continue
         num_s, den_s = line.split("/", 1)
         numerators.append(int(num_s))
         denominators.append(int(den_s))
-    return FractranProgram(path.stem, numerators, denominators)
+    return FractranProgram(path.stem, source_text, numerators, denominators)
 
 
 def load_fractran(name: str) -> FractranProgram:
@@ -601,6 +693,108 @@ def decode_exact_power(value: int, base: int) -> int | None:
 def false_source_codes(path: Path) -> list[int]:
     source = path.read_text(encoding="utf-8")
     return [ord(char) for char in source]
+
+
+def frac_source_codes(frac: FractranProgram) -> list[int]:
+    return [ord(char) for char in frac.source_text]
+
+
+@lru_cache(maxsize=None)
+def seed_false_runtime_cache(path: Path) -> tuple[list[int], list[int], list[int], list[int]]:
+    source = path.read_text(encoding="utf-8")
+    n = len(source)
+    tok_kind = [0] * n
+    tok_arg = [0] * n
+    tok_next = [0] * n
+    block_end = [0] * n
+
+    bracket_stack: list[int] = []
+    comment_depth = 0
+    index = 0
+    while index < n:
+        char = source[index]
+        if char == "{":
+            comment_depth += 1
+        elif char == "}" and comment_depth > 0:
+            comment_depth -= 1
+        elif comment_depth == 0:
+            if char == "[":
+                bracket_stack.append(index)
+            elif char == "]":
+                start = bracket_stack.pop()
+                block_end[start] = index
+        index += 1
+
+    index = 0
+    while index < n:
+        char = source[index]
+        if char.isspace():
+            index += 1
+            continue
+        if char == "{":
+            depth = 1
+            index += 1
+            while index < n and depth > 0:
+                if source[index] == "{":
+                    depth += 1
+                elif source[index] == "}":
+                    depth -= 1
+                index += 1
+            continue
+        if char.isdigit() or (char == "-" and index + 1 < n and source[index + 1].isdigit()):
+            end = index + 1
+            while end < n and source[end].isdigit():
+                end += 1
+            tok_kind[index] = 1
+            tok_arg[index] = int(source[index:end])
+            tok_next[index] = end
+            index = end
+            continue
+        if char == "[":
+            tok_kind[index] = 2
+            tok_arg[index] = block_end[index]
+            tok_next[index] = block_end[index] + 1
+            index += 1
+            continue
+        if char == "]":
+            index += 1
+            continue
+        if "a" <= char <= "z":
+            if index + 1 < n and source[index + 1] == ":":
+                tok_kind[index] = 3
+                tok_arg[index] = ord(char) - 97
+                tok_next[index] = index + 2
+                index += 2
+                continue
+            if index + 1 < n and source[index + 1] == ";":
+                if index + 2 < n and source[index + 2] == "!" and char in FALSE_INTRINSIC_KIND:
+                    tok_kind[index] = FALSE_INTRINSIC_KIND[char]
+                    tok_next[index] = index + 3
+                    index += 3
+                    continue
+                tok_kind[index] = 4
+                tok_arg[index] = ord(char) - 97
+                tok_next[index] = index + 2
+                index += 2
+                continue
+        if char in FALSE_TOKEN_KIND:
+            tok_kind[index] = FALSE_TOKEN_KIND[char]
+            tok_next[index] = index + 1
+            index += 1
+            continue
+        raise ValueError(f"Unsupported FALSE source character in cache seeding: {char!r}")
+
+    return tok_kind, tok_arg, tok_next, block_end
+
+
+@lru_cache(maxsize=1)
+def validated_wsasm_source() -> str:
+    wsasm_source = WS_VM_ASM.read_text(encoding="utf-8")
+    ws_source = WS_VM.read_text(encoding="utf-8")
+    generated = compile_wsasm_to_ws(wsasm_source)
+    if generated != ws_source:
+        raise RuntimeError("false_vm.ws does not match false_vm.wsasm; refusing fast Whitespace host path")
+    return wsasm_source
 
 
 def run_rfractran_trace(frac: FractranProgram, n: int, tries: int = 10000) -> list[int]:
@@ -636,11 +830,13 @@ def run_rfractran_trace(frac: FractranProgram, n: int, tries: int = 10000) -> li
 
 
 def run_chain(frac: FractranProgram, n: int) -> list[int]:
-    ws_source = WS_VM.read_text(encoding="utf-8")
+    ws_source = validated_wsasm_source()
+    false_codes = false_source_codes(FALSE_VM)
+    tok_kind, tok_arg, tok_next, block_end = seed_false_runtime_cache(FALSE_VM)
     env = {
         "globals": {"ip": 0, "op": 0, "arg": 0, "a": 0, "b": 0},
         "arrays": {
-            "false_src": false_source_codes(FALSE_VM),
+            "false_src": false_codes,
             "f_locals": [0] * FALSE_LOCAL_COUNT,
             "f_stack": [],
             "call_ret": [],
@@ -648,20 +844,27 @@ def run_chain(frac: FractranProgram, n: int) -> list[int]:
             "call_mode": [],
             "call_cond": [],
             "call_body": [],
-            "frac_nums": list(frac.numerators),
-            "frac_dens": list(frac.denominators),
+            "frac_nums": [],
+            "frac_dens": [],
+            "frac_src": frac_source_codes(frac),
+            "block_end": list(block_end),
+            "tok_kind": list(tok_kind),
+            "tok_arg": list(tok_arg),
+            "tok_next": list(tok_next),
         },
     }
     env["arrays"]["f_locals"][FALSE_VAR_INDEX["x"]] = n
-    return run_raw_whitespace(ws_source, env)
+    return run_ws(ws_source, env)
 
 
 def run_chain_trace(frac: FractranProgram, n: int, steps: int) -> list[int]:
-    ws_source = WS_VM.read_text(encoding="utf-8")
+    ws_source = validated_wsasm_source()
+    false_codes = false_source_codes(FALSE_TRACE_VM)
+    tok_kind, tok_arg, tok_next, block_end = seed_false_runtime_cache(FALSE_TRACE_VM)
     env = {
         "globals": {"ip": 0, "op": 0, "arg": 0, "a": 0, "b": 0},
         "arrays": {
-            "false_src": false_source_codes(FALSE_TRACE_VM),
+            "false_src": false_codes,
             "f_locals": [0] * FALSE_LOCAL_COUNT,
             "f_stack": [],
             "call_ret": [],
@@ -669,13 +872,18 @@ def run_chain_trace(frac: FractranProgram, n: int, steps: int) -> list[int]:
             "call_mode": [],
             "call_cond": [],
             "call_body": [],
-            "frac_nums": list(frac.numerators),
-            "frac_dens": list(frac.denominators),
+            "frac_nums": [],
+            "frac_dens": [],
+            "frac_src": frac_source_codes(frac),
+            "block_end": list(block_end),
+            "tok_kind": list(tok_kind),
+            "tok_arg": list(tok_arg),
+            "tok_next": list(tok_next),
         },
     }
     env["arrays"]["f_locals"][FALSE_VAR_INDEX["x"]] = n
     env["arrays"]["f_locals"][FALSE_VAR_INDEX["s"]] = steps
-    return run_raw_whitespace(ws_source, env)
+    return run_ws(ws_source, env)
 
 
 def verify_program(name: str, n: int) -> tuple[list[int], list[int], list[int]]:

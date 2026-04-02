@@ -85,6 +85,10 @@ def first_primes(n: int) -> list[int]:
     return primes
 
 
+def format_fractran_source(numerators: list[int], denominators: list[int]) -> str:
+    return "".join(f"{n}/{d}\n" for n, d in zip(numerators, denominators))
+
+
 def parse_machine(path: Path) -> Machine:
     labels: list[str] = []
     code: dict[str, Instruction] = {}
@@ -178,7 +182,12 @@ def compile_machine(machine: Machine) -> CompiledProgram:
         halt_state = state_primes[halt_labels[0]]
 
     return CompiledProgram(
-        fractran=FractranProgram(machine.name, numerators, denominators),
+        fractran=FractranProgram(
+            machine.name,
+            format_fractran_source(numerators, denominators),
+            numerators,
+            denominators,
+        ),
         reg_primes=reg_primes,
         state_primes=state_primes,
         temp_primes=temp_primes,

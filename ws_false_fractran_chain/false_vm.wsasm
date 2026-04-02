@@ -17,10 +17,15 @@
 #   call_mode   = 0 normal block, 1 loop condition, 2 loop body
 #   call_cond   = encoded condition block for loops
 #   call_body   = encoded body block for loops
-#   frac_nums   = FRACTRAN numerators
-#   frac_dens   = FRACTRAN denominators
+#   block_end   = cached matching ] index for each [ position
+#   tok_kind    = cached token kind at a FALSE source position
+#   tok_arg     = cached token argument (number value, var index, block end, ...)
+#   tok_next    = cached next source position after a token
+#   frac_src    = raw FRACTRAN source as ASCII codes
+#   frac_nums   = legacy FRACTRAN numerators
+#   frac_dens   = legacy FRACTRAN denominators
 #
-# Block encoding is: start * 1000 + end
+# Block encoding is: start * 10000 + end
 
 init:
 lenarr false_src
@@ -61,15 +66,23 @@ push 9
 eq
 jnz advance_one
 
-gload arg
-push 48
-eq
-jnz handle_zero
+gload ip
+readarr tok_kind
+gstore c
+gload c
+jnz dispatch_cached
 
 gload arg
-push 49
-eq
-jnz handle_one
+push 48
+lt
+jnz after_number_check
+
+gload arg
+push 58
+lt
+jnz handle_number
+
+after_number_check:
 
 gload arg
 push 91
@@ -143,25 +156,479 @@ jz halt_vm
 
 jump handle_var
 
-handle_zero:
-push 0
+dispatch_cached:
+gload c
+push 1
+eq
+jnz cached_number
+
+gload c
+push 2
+eq
+jnz cached_block
+
+gload c
+push 3
+eq
+jnz cached_store_var
+
+gload c
+push 4
+eq
+jnz cached_fetch_var
+
+gload c
+push 5
+eq
+jnz cached_intrinsic_len
+
+gload c
+push 6
+eq
+jnz cached_intrinsic_num
+
+gload c
+push 7
+eq
+jnz cached_intrinsic_den
+
+gload c
+push 8
+eq
+jnz cached_intrinsic_prog_len
+
+gload c
+push 9
+eq
+jnz cached_intrinsic_prog_char
+
+gload c
+push 10
+eq
+jnz cached_intrinsic_num_append
+
+gload c
+push 11
+eq
+jnz cached_intrinsic_den_append
+
+gload c
+push 12
+eq
+jnz cached_conditional
+
+gload c
+push 13
+eq
+jnz cached_while
+
+gload c
+push 14
+eq
+jnz cached_print
+
+gload c
+push 15
+eq
+jnz cached_swap
+
+gload c
+push 16
+eq
+jnz cached_add
+
+gload c
+push 17
+eq
+jnz cached_sub
+
+gload c
+push 18
+eq
+jnz cached_mul
+
+gload c
+push 19
+eq
+jnz cached_div
+
+gload c
+push 20
+eq
+jnz cached_gt
+
+gload c
+push 21
+eq
+jnz cached_eq
+
+gload c
+push 22
+eq
+jnz cached_and
+
+jump halt_vm
+
+cached_number:
+gload ip
+readarr tok_arg
 arrpush f_stack
 gload ip
-push 1
-add
+readarr tok_next
 gstore ip
 jump exec_loop
 
-handle_one:
+cached_block:
+gload ip
 push 1
+add
+push 10000
+mul
+gload ip
+readarr tok_arg
+add
 arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_store_var:
+arrpop f_stack
+gstore b
+gload ip
+readarr tok_arg
+gload b
+writearr f_locals
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_fetch_var:
+gload ip
+readarr tok_arg
+readarr f_locals
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_intrinsic_len:
+lenarr frac_nums
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_intrinsic_num:
+arrpop f_stack
+gstore b
+gload b
+readarr frac_nums
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_intrinsic_den:
+arrpop f_stack
+gstore b
+gload b
+readarr frac_dens
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_intrinsic_prog_len:
+lenarr frac_src
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_intrinsic_prog_char:
+arrpop f_stack
+gstore b
+gload b
+readarr frac_src
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_intrinsic_num_append:
+arrpop f_stack
+arrpush frac_nums
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_intrinsic_den_append:
+arrpop f_stack
+arrpush frac_dens
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_conditional:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+gload b
+jz cached_skip_conditional
+
+gload ip
+readarr tok_next
+arrpush call_ret
+gload op
+arrpush call_end
+push 0
+arrpush call_mode
+push 0
+arrpush call_cond
+push 0
+arrpush call_body
+
+gload a
+push 10000
+div
+gstore ip
+gload a
+push 10000
+mod
+gstore op
+jump exec_loop
+
+cached_skip_conditional:
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_while:
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
+
+gload ip
+readarr tok_next
+arrpush call_ret
+gload op
+arrpush call_end
+push 1
+arrpush call_mode
+gload a
+arrpush call_cond
+gload b
+arrpush call_body
+
+gload a
+push 10000
+div
+gstore ip
+gload a
+push 10000
+mod
+gstore op
+jump exec_loop
+
+cached_print:
+arrpop f_stack
+emit
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_swap:
+arrpop f_stack
+gstore a
+arrpop f_stack
+gstore b
+gload a
+arrpush f_stack
+gload b
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_add:
+arrpop f_stack
+gstore a
+arrpop f_stack
+gstore b
+gload b
+gload a
+add
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_sub:
+arrpop f_stack
+gstore a
+arrpop f_stack
+gstore b
+gload b
+gload a
+sub
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_mul:
+arrpop f_stack
+gstore a
+arrpop f_stack
+gstore b
+gload b
+gload a
+mul
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_div:
+arrpop f_stack
+gstore a
+arrpop f_stack
+gstore b
+gload b
+gload a
+div
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_gt:
+arrpop f_stack
+gstore a
+arrpop f_stack
+gstore b
+gload b
+gload a
+gt
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_eq:
+arrpop f_stack
+gstore a
+arrpop f_stack
+gstore b
+gload b
+gload a
+eq
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+cached_and:
+arrpop f_stack
+gstore a
+arrpop f_stack
+gstore b
+gload b
+gload a
+mul
+push 0
+gt
+arrpush f_stack
+gload ip
+readarr tok_next
+gstore ip
+jump exec_loop
+
+handle_number:
+gload ip
+gstore b
+push 0
+gstore a
+
+number_loop:
+gload a
+push 10
+mul
+gload arg
+push 48
+sub
+add
+gstore a
+
 gload ip
 push 1
 add
 gstore ip
+
+gload ip
+gload op
+lt
+jz number_done
+
+gload ip
+readarr false_src
+gstore arg
+
+gload arg
+push 48
+lt
+jnz number_done
+
+gload arg
+push 58
+lt
+jnz number_loop
+
+number_done:
+gload b
+push 1
+writearr tok_kind
+gload b
+gload a
+writearr tok_arg
+gload b
+gload ip
+writearr tok_next
+gload a
+arrpush f_stack
 jump exec_loop
 
 handle_block:
+gload ip
+gstore c
+gload ip
+readarr block_end
+gstore a
+gload a
+jnz block_emit
+
 gload ip
 push 1
 add
@@ -204,14 +671,30 @@ push 1
 sub
 gstore b
 gload b
-jz block_done
+jz block_found
 jump block_next
 
-block_done:
+block_found:
+gload ip
+gload a
+writearr block_end
+
+block_emit:
+gload c
+push 2
+writearr tok_kind
+gload c
+gload a
+writearr tok_arg
+gload c
+gload a
+push 1
+add
+writearr tok_next
 gload ip
 push 1
 add
-push 1000
+push 10000
 mul
 gload a
 add
@@ -223,6 +706,8 @@ gstore ip
 jump exec_loop
 
 handle_var:
+gload ip
+gstore c
 gload ip
 push 1
 add
@@ -247,6 +732,19 @@ gstore b
 gload arg
 push 97
 sub
+gstore a
+gload c
+push 3
+writearr tok_kind
+gload c
+gload a
+writearr tok_arg
+gload c
+gload ip
+push 2
+add
+writearr tok_next
+gload a
 gload b
 writearr f_locals
 gload ip
@@ -267,6 +765,21 @@ push 33
 eq
 jnz handle_intrinsic
 
+gload arg
+push 97
+sub
+gstore a
+gload c
+push 4
+writearr tok_kind
+gload c
+gload a
+writearr tok_arg
+gload c
+gload ip
+push 2
+add
+writearr tok_next
 gload arg
 push 97
 sub
@@ -294,9 +807,40 @@ push 100
 eq
 jnz intrinsic_den
 
+gload arg
+push 112
+eq
+jnz intrinsic_prog_len
+
+gload arg
+push 99
+eq
+jnz intrinsic_prog_char
+
+gload arg
+push 117
+eq
+jnz intrinsic_num_append
+
+gload arg
+push 118
+eq
+jnz intrinsic_den_append
+
 jump halt_vm
 
 intrinsic_len:
+gload c
+push 5
+writearr tok_kind
+gload c
+push 0
+writearr tok_arg
+gload c
+gload ip
+push 3
+add
+writearr tok_next
 lenarr frac_nums
 arrpush f_stack
 gload ip
@@ -306,6 +850,17 @@ gstore ip
 jump exec_loop
 
 intrinsic_num:
+gload c
+push 6
+writearr tok_kind
+gload c
+push 0
+writearr tok_arg
+gload c
+gload ip
+push 3
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 gload b
@@ -318,6 +873,17 @@ gstore ip
 jump exec_loop
 
 intrinsic_den:
+gload c
+push 7
+writearr tok_kind
+gload c
+push 0
+writearr tok_arg
+gload c
+gload ip
+push 3
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 gload b
@@ -329,11 +895,105 @@ add
 gstore ip
 jump exec_loop
 
-handle_conditional:
-arrpop f_stack
-gstore a
+intrinsic_prog_len:
+gload c
+push 8
+writearr tok_kind
+gload c
+push 0
+writearr tok_arg
+gload c
+gload ip
+push 3
+add
+writearr tok_next
+lenarr frac_src
+arrpush f_stack
+gload ip
+push 3
+add
+gstore ip
+jump exec_loop
+
+intrinsic_prog_char:
+gload c
+push 9
+writearr tok_kind
+gload c
+push 0
+writearr tok_arg
+gload c
+gload ip
+push 3
+add
+writearr tok_next
 arrpop f_stack
 gstore b
+gload b
+readarr frac_src
+arrpush f_stack
+gload ip
+push 3
+add
+gstore ip
+jump exec_loop
+
+intrinsic_num_append:
+gload c
+push 10
+writearr tok_kind
+gload c
+push 0
+writearr tok_arg
+gload c
+gload ip
+push 3
+add
+writearr tok_next
+arrpop f_stack
+arrpush frac_nums
+gload ip
+push 3
+add
+gstore ip
+jump exec_loop
+
+intrinsic_den_append:
+gload c
+push 11
+writearr tok_kind
+gload c
+push 0
+writearr tok_arg
+gload c
+gload ip
+push 3
+add
+writearr tok_next
+arrpop f_stack
+arrpush frac_dens
+gload ip
+push 3
+add
+gstore ip
+jump exec_loop
+
+handle_conditional:
+gload ip
+push 12
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
+arrpop f_stack
+gstore b
+arrpop f_stack
+gstore a
 gload b
 jz skip_conditional
 
@@ -351,11 +1011,11 @@ push 0
 arrpush call_body
 
 gload a
-push 1000
+push 10000
 div
 gstore ip
 gload a
-push 1000
+push 10000
 mod
 gstore op
 jump exec_loop
@@ -368,6 +1028,17 @@ gstore ip
 jump exec_loop
 
 handle_while:
+gload ip
+push 13
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 arrpop f_stack
@@ -387,16 +1058,27 @@ gload b
 arrpush call_body
 
 gload a
-push 1000
+push 10000
 div
 gstore ip
 gload a
-push 1000
+push 10000
 mod
 gstore op
 jump exec_loop
 
 handle_print:
+gload ip
+push 14
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 emit
 gload ip
@@ -406,6 +1088,17 @@ gstore ip
 jump exec_loop
 
 handle_swap:
+gload ip
+push 15
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 gstore a
 arrpop f_stack
@@ -421,6 +1114,17 @@ gstore ip
 jump exec_loop
 
 handle_add:
+gload ip
+push 16
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 arrpop f_stack
@@ -436,6 +1140,17 @@ gstore ip
 jump exec_loop
 
 handle_sub:
+gload ip
+push 17
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 arrpop f_stack
@@ -451,6 +1166,17 @@ gstore ip
 jump exec_loop
 
 handle_mul:
+gload ip
+push 18
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 arrpop f_stack
@@ -466,6 +1192,17 @@ gstore ip
 jump exec_loop
 
 handle_div:
+gload ip
+push 19
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 arrpop f_stack
@@ -481,6 +1218,17 @@ gstore ip
 jump exec_loop
 
 handle_gt:
+gload ip
+push 20
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 arrpop f_stack
@@ -496,6 +1244,17 @@ gstore ip
 jump exec_loop
 
 handle_eq:
+gload ip
+push 21
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 arrpop f_stack
@@ -511,6 +1270,17 @@ gstore ip
 jump exec_loop
 
 handle_and:
+gload ip
+push 22
+writearr tok_kind
+gload ip
+push 0
+writearr tok_arg
+gload ip
+gload ip
+push 1
+add
+writearr tok_next
 arrpop f_stack
 gstore b
 arrpop f_stack
@@ -577,11 +1347,11 @@ gload d
 arrpush call_body
 
 gload d
-push 1000
+push 10000
 div
 gstore ip
 gload d
-push 1000
+push 10000
 mod
 gstore op
 jump exec_loop
@@ -599,11 +1369,11 @@ gload d
 arrpush call_body
 
 gload c
-push 1000
+push 10000
 div
 gstore ip
 gload c
-push 1000
+push 10000
 mod
 gstore op
 jump exec_loop

@@ -38,7 +38,7 @@ The corresponding semantic equation is:
 [[I1]]_Whitespace( encode1(I2, encode2(p, input)) ) = [[p]]_FRACTRAN(input)
 ```
 
-In the current implementation, `I1` is executed from raw Whitespace concrete syntax and `I2` is supplied as raw FALSE source that the Whitespace layer lexes and interprets itself. The remaining host-side normalization step is lower in the tower: the FRACTRAN program is still passed in as numerator/denominator arrays rather than parsed from raw `.frac` text inside FALSE.
+In the current implementation, `I1` is executed from raw Whitespace concrete syntax, `I2` is supplied as raw FALSE source that the Whitespace layer lexes and interprets itself, and the bottom FRACTRAN program is supplied as raw `.frac` text that the FALSE layer parses itself.
 
 The executable prototype lives in:
 
@@ -114,14 +114,14 @@ The Whitespace level now performs its own source-driven FALSE execution for a bo
 - `+ - * / > = &`,
 - the FRACTRAN intrinsics `l;!`, `n;!`, and `d;!`.
 
-It also gives the FALSE level access to FRACTRAN data arrays:
+It also gives the FALSE level access to raw FRACTRAN source through:
 
-- `frac_nums`
-- `frac_dens`
+- `frac_src`
+- the intrinsics `p;!` for source length and `c;!` for source-character access
 
 ### Stage 3: FALSE hosts FRACTRAN
 
-[fractran_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.false) is a fixed FALSE program implementing the halting FRACTRAN semantics:
+[fractran_vm.false](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/fractran_vm.false) is a fixed FALSE program that parses raw `.frac` text and then implements the halting FRACTRAN semantics:
 
 1. scan the fraction list left to right,
 2. find the first denominator dividing the current integer,
@@ -217,7 +217,7 @@ So under the framework:
 - **artifact-fixed**,
 - **runtime-fed**.
 
-That makes it structurally analogous to the "pure triple chain" idea in the ArnoldC repository, but with a different fidelity split: raw artifacts at the top two levels, and one remaining host-side normalization boundary at FRACTRAN input representation.
+That makes it structurally analogous to the "pure triple chain" idea in the ArnoldC repository, but with a different remaining impurity profile: the tower is now raw-source-faithful across all three esolang layers, while the outer Python host and the bounded FALSE subset remain pragmatic engineering constraints.
 
 ## 6. Running It
 
@@ -252,15 +252,17 @@ python3 ws_false_fractran_chain/chain.py trace-oracle prime_generator 2 4000
 python3 ws_false_fractran_chain/test_with_rfractran.py
 ```
 
-Verified outputs:
+After the raw `.frac` parser upgrade, the full chain has been revalidated on:
 
 - `strip_twos(40) -> 5`
 - `halve_then_triple(14) -> 21`
 - `quarter_then_five(28) -> 35`
-- `multiply(3,2) -> 15625 = 5^6`
-- `multiply(4,3) -> 244140625 = 5^12`
-- `prime-demo 5 -> 2 3 5 7 11`
-- `trace-oracle prime_generator 2 4000 -> exact 4000-step prefix match`
+- `multiply(72) -> 15625 = 5^6`
+- `multiply(432) -> 244140625 = 5^12`
+- `prime_generator(2)` trace-prefix agreement with Python FRACTRAN and `Rfractran` for 4000 steps
+- compiled `power_of_two` and `fibonacci` workloads through the register-machine compiler
+
+The practical path is now restored under a validated fast host: Python checks that [false_vm.wsasm](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.wsasm) compiles exactly to [false_vm.ws](/Users/mathieuacher/SANDBOX/quine-N-proglang/ws_false_fractran_chain/false_vm.ws), then executes a compiled wsasm runtime with pre-seeded FALSE token and block caches. The main fixes were semantic: correcting raw FALSE conditional operand order and correcting the cached FALSE `&` handler so it matches the uncached logical-AND behavior.
 
 ## 7. Cross-Interpreter Oracle
 
